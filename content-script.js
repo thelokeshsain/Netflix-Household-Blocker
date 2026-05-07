@@ -38,14 +38,6 @@
     configurable: false
   });
 
-  function getBridgeSessionId() {
-    try {
-      return window[Symbol.for("_hb_sid")] ?? null;
-    } catch (_error) {
-      return null;
-    }
-  }
-
   const state = {
     observer: null,
     pendingMaintenance: false,
@@ -55,6 +47,8 @@
     lastRunAt: null,
     invalidSelectors: [],
     bridgeRequestId: 0,
+    bridgeSessionId: null,
+    bridgeSessionPromise: null,
     controls: {
       host: null,
       root: null,
@@ -414,22 +408,67 @@
     });
   }
 
-  function runPageBridgeVideoCommand(action, payload = {}) {
+  function getBridgeSessionId() {
+    if (state.bridgeSessionId) {
+      return Promise.resolve(state.bridgeSessionId);
+    }
+
+    try {
+      const sharedSessionId = window[Symbol.for("_hb_sid")];
+
+      if (sharedSessionId) {
+        state.bridgeSessionId = sharedSessionId;
+        return Promise.resolve(sharedSessionId);
+      }
+    } catch (_error) {
+      // Some browsers isolate MAIN world properties from content scripts.
+    }
+
+    if (state.bridgeSessionPromise) {
+      return state.bridgeSessionPromise;
+    }
+
+    const { port1, port2 } = new MessageChannel();
+
+    state.bridgeSessionPromise = new Promise((resolve) => {
+      const timeoutId = window.setTimeout(() => {
+        port1.close();
+        state.bridgeSessionPromise = null;
+        resolve(null);
+      }, 900);
+
+      port1.onmessage = (event) => {
+        window.clearTimeout(timeoutId);
+        port1.close();
+        state.bridgeSessionPromise = null;
+
+        const sessionId = event.data?._sid || null;
+        state.bridgeSessionId = sessionId;
+        resolve(sessionId);
+      };
+
+      window.postMessage({ __hbHello: true }, "*", [port2]);
+    });
+
+    return state.bridgeSessionPromise;
+  }
+
+  async function runPageBridgeVideoCommand(action, payload = {}) {
     if (!PAGE_BRIDGE_ENABLED) {
-      return Promise.resolve({
+      return {
         ok: false,
         message: "Page bridge disabled."
-      });
+      };
     }
 
     const id = `hos-${Date.now()}-${state.bridgeRequestId += 1}`;
-    const bridgeSessionId = getBridgeSessionId();
+    const bridgeSessionId = await getBridgeSessionId();
 
     if (!bridgeSessionId) {
-      return Promise.resolve({
+      return {
         ok: false,
         message: "Bridge not loaded."
-      });
+      };
     }
 
     const { port1, port2 } = new MessageChannel();
@@ -670,12 +709,14 @@
       wakeControls();
 
       if (video.paused) {
-        runVideoCommand("play");
+        runVideoCommand("play").then(() => {
+          wakeControls();
+        });
       } else {
-        runVideoCommand("pause");
+        runVideoCommand("pause").then(() => {
+          wakeControls({ persist: !HIDE_CONTROLS_WHEN_PAUSED });
+        });
       }
-
-      syncControls();
     });
 
     refs.seek.addEventListener("input", () => {
@@ -688,6 +729,8 @@
       wakeControls();
       runVideoCommand("seekTo", {
         time: (Number(refs.seek.value) / 1000) * video.duration
+      }).then(() => {
+        wakeControls();
       });
     });
 
@@ -759,9 +802,10 @@
       return false;
     }
 
-    runVideoCommand("seekBy", { seconds });
     wakeActiveControls();
-    syncControls();
+    runVideoCommand("seekBy", { seconds }).then(() => {
+      wakeActiveControls();
+    });
 
     return true;
   }

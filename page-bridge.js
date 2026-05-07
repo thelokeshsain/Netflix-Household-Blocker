@@ -150,12 +150,19 @@
 
   window.addEventListener("message", (event) => {
     const command = event.data;
+    const port = event.ports?.[0];
+
+    if (command?.__hbHello && port) {
+      port.postMessage({
+        ok: true,
+        _sid: sessionId
+      });
+      return;
+    }
 
     if (!command?.__hbCmd || !command.id || !command.action || command._sid !== sessionId) {
       return;
     }
-
-    const port = event.ports?.[0];
 
     if (!port) {
       return;
