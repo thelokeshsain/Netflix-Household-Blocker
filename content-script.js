@@ -1,5 +1,5 @@
 (() => {
-  const CONFIG = window.SiteOverlayCleanerConfig ?? {};
+  const CONFIG = window[Symbol.for("_soc_cfg")] ?? {};
   const ALLOWED_HOSTS = CONFIG.allowedHosts ?? [];
   const BLOCKED_HOSTS = CONFIG.blockedHosts ?? [];
   const REMOVABLE_SELECTORS = CONFIG.selectors ?? [];
@@ -24,15 +24,27 @@
   ];
   const PLAY_ON_ATTACH = VIDEO_CONTROLS_CONFIG.playOnAttach === true;
   const FULLSCREEN_CONTAINER_SELECTOR = VIDEO_CONTROLS_CONFIG.fullscreenContainerSelector || "";
-  const OVERLAY_Z_INDEX = Number(VIDEO_CONTROLS_CONFIG.zIndex) || 2147483000;
-  const BRIDGE_COMMAND_EVENT = "household-overlay-shield:video-command";
-  const BRIDGE_RESULT_EVENT = "household-overlay-shield:video-result";
+  const OVERLAY_Z_INDEX = Number(VIDEO_CONTROLS_CONFIG.zIndex) || (2147480000 + Math.floor(Math.random() * 3000));
+  const LOADED_KEY = Symbol.for("_soc");
 
-  if (window.__siteOverlayCleanerLoaded) {
+  if (window[LOADED_KEY]) {
     return;
   }
 
-  window.__siteOverlayCleanerLoaded = true;
+  Object.defineProperty(window, LOADED_KEY, {
+    value: true,
+    writable: false,
+    enumerable: false,
+    configurable: false
+  });
+
+  function getBridgeSessionId() {
+    try {
+      return window[Symbol.for("_hb_sid")] ?? null;
+    } catch (_error) {
+      return null;
+    }
+  }
 
   const state = {
     observer: null,
@@ -43,7 +55,6 @@
     lastRunAt: null,
     invalidSelectors: [],
     bridgeRequestId: 0,
-    bridgeRequests: new Map(),
     controls: {
       host: null,
       root: null,
@@ -229,7 +240,7 @@
       return;
     }
 
-    const host = document.createElement("site-overlay-cleaner-controls");
+    const host = document.createElement("div");
     host.style.position = "fixed";
     host.style.left = "0";
     host.style.top = "0";
@@ -326,7 +337,7 @@
           }
         }
       </style>
-      <div class="surface" part="surface">
+      <div class="surface">
         <button type="button" data-role="toggle" aria-label="Play video">Play</button>
         <button type="button" data-role="backward" aria-label="Back 20 seconds">-20s</button>
         <input type="range" data-role="seek" min="0" max="1000" value="0" aria-label="Seek video">
@@ -358,21 +369,6 @@
 
   function getCurrentVideo() {
     return state.controls.video;
-  }
-
-  function installBridgeResultListener() {
-    window.addEventListener(BRIDGE_RESULT_EVENT, (event) => {
-      const result = event.detail;
-      const pending = state.bridgeRequests.get(result?.id);
-
-      if (!pending) {
-        return;
-      }
-
-      window.clearTimeout(pending.timeoutId);
-      state.bridgeRequests.delete(result.id);
-      pending.resolve(result);
-    });
   }
 
   function runDirectVideoCommand(action, payload = {}) {
@@ -427,26 +423,45 @@
     }
 
     const id = `hos-${Date.now()}-${state.bridgeRequestId += 1}`;
+    const bridgeSessionId = getBridgeSessionId();
+
+    if (!bridgeSessionId) {
+      return Promise.resolve({
+        ok: false,
+        message: "Bridge not loaded."
+      });
+    }
+
+    const { port1, port2 } = new MessageChannel();
 
     return new Promise((resolve) => {
       const timeoutId = window.setTimeout(() => {
-        state.bridgeRequests.delete(id);
+        port1.close();
         resolve({
           ok: false,
           message: "Page bridge did not respond."
         });
       }, 900);
 
-      state.bridgeRequests.set(id, { resolve, timeoutId });
-      window.dispatchEvent(new CustomEvent(BRIDGE_COMMAND_EVENT, {
-        detail: {
+      port1.onmessage = (event) => {
+        window.clearTimeout(timeoutId);
+        port1.close();
+        resolve(event.data);
+      };
+
+      window.postMessage(
+        {
+          __hbCmd: true,
+          _sid: bridgeSessionId,
           id,
           action,
           selector: VIDEO_SELECTOR,
           apiNames: PAGE_PLAYER_API_NAMES,
           ...payload
-        }
-      }));
+        },
+        "*",
+        [port2]
+      );
     });
   }
 
@@ -777,6 +792,7 @@
       if (seekCurrentVideoBy(KEYBOARD_SEEK_SECONDS)) {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
       }
       return;
     }
@@ -785,6 +801,7 @@
       if (seekCurrentVideoBy(-KEYBOARD_SEEK_SECONDS)) {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
       }
     }
   }
@@ -832,6 +849,7 @@
       if (seekCurrentVideoBy(KEYBOARD_SEEK_SECONDS)) {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
       }
       return;
     }
@@ -840,6 +858,7 @@
       if (seekCurrentVideoBy(-KEYBOARD_SEEK_SECONDS)) {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
       }
     }
   }
@@ -1092,9 +1111,21 @@
 
     state.pendingMaintenance = true;
 
-    window.requestAnimationFrame(() => {
+    const delay = Math.floor(Math.random() * 3);
+    let frameCount = 0;
+    const tick = () => {
+      if (frameCount < delay) {
+        frameCount += 1;
+        window.requestAnimationFrame(tick);
+        return;
+      }
+
       state.pendingMaintenance = false;
       cleanupAndAttachControls();
+    };
+
+    window.requestAnimationFrame(() => {
+      tick();
     });
   }
 
@@ -1158,8 +1189,6 @@
     };
   }
 
-  installBridgeResultListener();
-
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     const handlers = {
       START_WATCHER: startWatcher,
@@ -1179,16 +1208,23 @@
       return false;
     }
 
-    Promise.resolve(handler())
-      .then(sendResponse)
-      .catch((error) => {
-        sendResponse({
-          ok: false,
-          message: error?.message ?? "Command failed."
-        });
-      });
+    const result = handler();
 
-    return true;
+    if (result && typeof result.then === "function") {
+      result
+        .then(sendResponse)
+        .catch((error) => {
+          sendResponse({
+            ok: false,
+            message: error?.message ?? "Command failed."
+          });
+        });
+
+      return true;
+    }
+
+    sendResponse(result);
+    return false;
   });
 
   if (AUTO_START && document.readyState === "loading") {

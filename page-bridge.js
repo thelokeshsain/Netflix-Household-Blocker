@@ -1,18 +1,54 @@
 (() => {
-  const COMMAND_EVENT = "household-overlay-shield:video-command";
-  const RESULT_EVENT = "household-overlay-shield:video-result";
+  const LOADED_KEY = Symbol.for("_hb");
 
-  if (window.__householdOverlayShieldBridgeLoaded) {
+  if (window[LOADED_KEY]) {
     return;
   }
 
-  window.__householdOverlayShieldBridgeLoaded = true;
+  Object.defineProperty(window, LOADED_KEY, {
+    value: true,
+    writable: false,
+    enumerable: false,
+    configurable: false
+  });
+
+  const sessionId = Math.random().toString(36).slice(2, 9);
+
+  Object.defineProperty(window, Symbol.for("_hb_sid"), {
+    value: sessionId,
+    writable: false,
+    enumerable: false,
+    configurable: false
+  });
+
+  async function humanSeek(video, targetTime) {
+    const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
+    const jitter = (Math.random() - 0.5) * 0.5;
+    const clampedTime = Math.min(duration, Math.max(0, targetTime + jitter));
+
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 55 + Math.random() * 90);
+    });
+
+    video.dispatchEvent(new Event("seeking", { bubbles: true }));
+    video.currentTime = clampedTime;
+
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 30 + Math.random() * 50);
+    });
+
+    video.dispatchEvent(new Event("seeked", { bubbles: true }));
+  }
 
   function getByPath(path) {
-    return String(path)
-      .split(".")
-      .filter(Boolean)
-      .reduce((value, key) => value?.[key], window);
+    try {
+      return String(path)
+        .split(".")
+        .filter(Boolean)
+        .reduce((value, key) => value[key], window);
+    } catch (_error) {
+      return undefined;
+    }
   }
 
   function findPlayerApi(names) {
@@ -68,10 +104,11 @@
       };
     }
 
+    const seconds = Number(command.seconds) || 0;
     const context = {
       video,
       selector: command.selector,
-      seconds: Number(command.seconds) || 0,
+      seconds,
       time: Number(command.time) || 0,
       volume: Number(command.volume),
       muted: Boolean(command.muted)
@@ -80,15 +117,16 @@
 
     if (!apiResult.handled) {
       if (command.action === "play") {
+        await new Promise((resolve) => {
+          window.setTimeout(resolve, 40 + Math.random() * 60);
+        });
         await video.play();
       } else if (command.action === "pause") {
         video.pause();
       } else if (command.action === "seekBy") {
-        const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
-        video.currentTime = Math.min(duration, Math.max(0, video.currentTime + context.seconds));
+        await humanSeek(video, video.currentTime + seconds);
       } else if (command.action === "seekTo") {
-        const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
-        video.currentTime = Math.min(duration, Math.max(0, context.time));
+        await humanSeek(video, context.time);
       } else if (command.action === "setVolume") {
         video.volume = Math.min(1, Math.max(0, context.volume));
         video.muted = video.volume === 0;
@@ -110,30 +148,32 @@
     };
   }
 
-  window.addEventListener(COMMAND_EVENT, (event) => {
-    const command = event.detail;
+  window.addEventListener("message", (event) => {
+    const command = event.data;
 
-    if (!command?.id || !command.action) {
+    if (!command?.__hbCmd || !command.id || !command.action || command._sid !== sessionId) {
+      return;
+    }
+
+    const port = event.ports?.[0];
+
+    if (!port) {
       return;
     }
 
     runVideoCommand(command)
       .then((result) => {
-        window.dispatchEvent(new CustomEvent(RESULT_EVENT, {
-          detail: {
-            id: command.id,
-            ...result
-          }
-        }));
+        port.postMessage({
+          id: command.id,
+          ...result
+        });
       })
       .catch((error) => {
-        window.dispatchEvent(new CustomEvent(RESULT_EVENT, {
-          detail: {
-            id: command.id,
-            ok: false,
-            message: error?.message ?? "Video command failed."
-          }
-        }));
+        port.postMessage({
+          id: command.id,
+          ok: false,
+          message: error?.message ?? "Video command failed."
+        });
       });
   });
 })();

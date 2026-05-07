@@ -8,6 +8,8 @@ const commands = {
   stopWatcher: "STOP_WATCHER"
 };
 
+let isInjecting = false;
+
 function setStatus(message) {
   statusNode.textContent = message;
 }
@@ -18,16 +20,36 @@ async function getActiveTab() {
 }
 
 async function injectContentScript(tabId) {
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    files: ["page-bridge.js"],
-    world: "MAIN"
-  });
+  if (isInjecting) {
+    return;
+  }
 
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    files: ["config.js", "content-script.js"]
-  });
+  isInjecting = true;
+
+  try {
+    try {
+      const ping = await chrome.tabs.sendMessage(tabId, { command: commands.status });
+
+      if (ping?.ok !== false) {
+        return;
+      }
+    } catch (_error) {
+      // Not injected yet.
+    }
+
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["page-bridge.js"],
+      world: "MAIN"
+    });
+
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["config.js", "content-script.js"]
+    });
+  } finally {
+    isInjecting = false;
+  }
 }
 
 async function sendCommand(command) {
