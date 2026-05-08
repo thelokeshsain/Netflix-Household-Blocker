@@ -9,7 +9,7 @@
     value: true,
     writable: false,
     enumerable: false,
-    configurable: false
+    configurable: false,
   });
 
   const sessionId = Math.random().toString(36).slice(2, 9);
@@ -18,11 +18,13 @@
     value: sessionId,
     writable: false,
     enumerable: false,
-    configurable: false
+    configurable: false,
   });
 
   async function humanSeek(video, targetTime) {
-    const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
+    const duration = Number.isFinite(video.duration)
+      ? video.duration
+      : Infinity;
     const jitter = (Math.random() - 0.5) * 0.5;
     const clampedTime = Math.min(duration, Math.max(0, targetTime + jitter));
 
@@ -52,7 +54,11 @@
   }
 
   function findPlayerApi(names) {
-    return names.map(getByPath).find((candidate) => candidate && typeof candidate === "object") ?? null;
+    return (
+      names
+        .map(getByPath)
+        .find((candidate) => candidate && typeof candidate === "object") ?? null
+    );
   }
 
   function getVideo(selector, api) {
@@ -79,10 +85,12 @@
       seekTo: ["seekTo"],
       setVolume: ["setVolume"],
       setMuted: ["setMuted"],
-      toggleMuted: ["toggleMuted", "toggleMute"]
+      toggleMuted: ["toggleMuted", "toggleMute"],
     };
     const methodNames = actionMap[action] ?? [action];
-    const methodName = methodNames.find((name) => typeof api[name] === "function");
+    const methodName = methodNames.find(
+      (name) => typeof api[name] === "function",
+    );
 
     if (!methodName) {
       return { handled: false };
@@ -100,7 +108,7 @@
     if (!(video instanceof HTMLVideoElement)) {
       return {
         ok: false,
-        message: "No video element found."
+        message: "No video element found.",
       };
     }
 
@@ -111,7 +119,7 @@
       seconds,
       time: Number(command.time) || 0,
       volume: Number(command.volume),
-      muted: Boolean(command.muted)
+      muted: Boolean(command.muted),
     };
     const apiResult = await callApi(api, command.action, context);
 
@@ -144,7 +152,7 @@
       paused: video.paused,
       muted: video.muted,
       volume: video.volume,
-      usedApi: apiResult.handled
+      usedApi: apiResult.handled,
     };
   }
 
@@ -155,12 +163,17 @@
     if (command?.__hbHello && port) {
       port.postMessage({
         ok: true,
-        _sid: sessionId
+        _sid: sessionId,
       });
       return;
     }
 
-    if (!command?.__hbCmd || !command.id || !command.action || command._sid !== sessionId) {
+    if (
+      !command?.__hbCmd ||
+      !command.id ||
+      !command.action ||
+      command._sid !== sessionId
+    ) {
       return;
     }
 
@@ -172,15 +185,90 @@
       .then((result) => {
         port.postMessage({
           id: command.id,
-          ...result
+          ...result,
         });
       })
       .catch((error) => {
         port.postMessage({
           id: command.id,
           ok: false,
-          message: error?.message ?? "Video command failed."
+          message: error?.message ?? "Video command failed.",
         });
       });
   });
+
+  // Netflix internal player API bridge
+  (function installNetflixPlayerApi() {
+    function getNetflixPlayer() {
+      try {
+        const api = window.netflix?.appContext?.state?.playerApp?.getAPI?.();
+        if (!api) return null;
+        const videoPlayer = typeof api.getVideoPlayer === 'function' ? api.getVideoPlayer() : api.videoPlayer;
+        if (!videoPlayer) return null;
+        const sessionIds = videoPlayer.getAllPlayerSessionIds?.();
+        if (!sessionIds?.length) return null;
+        return videoPlayer.getVideoPlayerBySessionId(sessionIds[0]);
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    window.HouseholdOverlayShieldPlayer = {
+      getVideo() {
+        return document.querySelector("video");
+      },
+      play() {
+        const p = getNetflixPlayer();
+        if (p) return p.play();
+        return document.querySelector("video")?.play();
+      },
+      pause() {
+        const p = getNetflixPlayer();
+        if (p) return p.pause();
+        document.querySelector("video")?.pause();
+      },
+      seekBy({ video, seconds }) {
+        const p = getNetflixPlayer();
+        if (p && typeof p.seek === 'function') {
+          const current = typeof p.getCurrentTime === 'function' ? p.getCurrentTime() : video.currentTime * 1000;
+          p.seek(current + seconds * 1000); // Netflix uses milliseconds
+          return;
+        }
+        const dur = isFinite(video.duration) ? video.duration : Infinity;
+        video.currentTime = Math.min(
+          dur,
+          Math.max(0, video.currentTime + seconds),
+        );
+      },
+      seekTo({ video, time }) {
+        const p = getNetflixPlayer();
+        if (p && typeof p.seek === 'function') {
+          p.seek(time * 1000); // Netflix uses milliseconds
+          return;
+        }
+        const dur = isFinite(video.duration) ? video.duration : Infinity;
+        video.currentTime = Math.min(dur, Math.max(0, time));
+      },
+      setVolume({ video, volume }) {
+        const p = getNetflixPlayer();
+        if (p?.setVolume) {
+          p.setVolume(volume);
+          return;
+        }
+        video.volume = Math.min(1, Math.max(0, volume));
+      },
+      setMuted({ video, muted }) {
+        const p = getNetflixPlayer();
+        if (p?.setMuted) {
+          p.setMuted(muted);
+          return;
+        }
+        video.muted = muted;
+      },
+    };
+
+    // Also expose under the alternate name
+    window.__HOUSEHOLD_OVERLAY_SHIELD_PLAYER__ =
+      window.HouseholdOverlayShieldPlayer;
+  })();
 })();

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Household Overlay Shield",
-  "short_name": "Overlay Shield",
-  "description": "Removes configured overlay elements and adds custom video controls on your allowed website.",
+  "name": "Netflix Household Fix & Ad Blocker",
+  "short_name": "Netflix Fix",
+  "description": "The ultimate Netflix ad blocker and household problem fix. Bypasses the Household Shield modal and provides a custom streaming UI.",
   "version": "1.0.0",
   "icons": {
     "16": "icons/icon16.png",
@@ -40,10 +40,7 @@
     },
     {
       "matches": [
-        "https://www.netflix.com/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*",
-        "https://your-domain.example/*"
+        "https://www.netflix.com/*"
       ],
       "js": [
         "config.js",

@@ -1,7 +1,7 @@
 Object.defineProperty(window, Symbol.for("_soc_cfg"), {
   value: {
-    blockedHosts: ["localhost", "127.0.0.1", "your-domain.example"],
-    allowedHosts: ["netflix.com"],
+    blockedHosts: [],
+    allowedHosts: ["netflix.com", "https://www.netflix.com"],
     autoStart: true,
     selectors: [
       "div[role='dialog'].default-ltr-yhcdbf-cache-n7pwf2.e1ih54e40",
@@ -12,7 +12,7 @@ Object.defineProperty(window, Symbol.for("_soc_cfg"), {
     videoControls: {
       enabled: true,
       autoAttach: true,
-      mode: "native",
+      mode: "custom",
       selector: "video",
       preferLargest: true,
       hideNativeControls: false,
@@ -22,7 +22,7 @@ Object.defineProperty(window, Symbol.for("_soc_cfg"), {
       keyboardShortcuts: true,
       seekSeconds: 20,
       pageBridge: true,
-      isolatedWorldFallback: true,
+      isolatedWorldFallback: true, // ← was false, enable this
       pagePlayerApiNames: [
         "HouseholdOverlayShieldPlayer",
         "__HOUSEHOLD_OVERLAY_SHIELD_PLAYER__",
@@ -34,5 +34,5 @@ Object.defineProperty(window, Symbol.for("_soc_cfg"), {
   },
   writable: false,
   enumerable: false,
-  configurable: false
+  configurable: false,
 });

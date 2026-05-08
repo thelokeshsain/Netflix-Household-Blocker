@@ -27,6 +27,11 @@
   const OVERLAY_Z_INDEX = Number(VIDEO_CONTROLS_CONFIG.zIndex) || (2147480000 + Math.floor(Math.random() * 3000));
   const LOADED_KEY = Symbol.for("_soc");
 
+  const SVG_PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>';
+  const SVG_PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path></svg>';
+  const SVG_VOLUME_HIGH = '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"></path></svg>';
+  const SVG_VOLUME_OFF = '<svg viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"></path></svg>';
+
   if (window[LOADED_KEY]) {
     return;
   }
@@ -64,6 +69,23 @@
       nativeVideoListeners: [],
       nativeDocumentListenersInstalled: false,
       windowListenersInstalled: false
+    },
+    isDraggingSeek: false,
+    pendingSync: false,
+    hoverUpdatePending: false,
+    maintenanceTimer: null,
+    lastUiState: {
+      toggleSvg: "",
+      toggleAria: "",
+      seekValue: "",
+      progressWidth: "",
+      progressLeft: "",
+      timeText: "",
+      muteSvg: "",
+      muteAria: "",
+      volumeValue: "",
+      hoverTimeLeft: "",
+      hoverTimeText: ""
     }
   };
 
@@ -155,8 +177,14 @@
     }
 
     const rounded = Math.floor(seconds);
-    const minutes = Math.floor(rounded / 60);
+    const hours = Math.floor(rounded / 3600);
+    const minutes = Math.floor((rounded % 3600) / 60);
     const remainingSeconds = String(rounded % 60).padStart(2, "0");
+
+    if (hours > 0) {
+      const paddedMinutes = String(minutes).padStart(2, "0");
+      return `${hours}:${paddedMinutes}:${remainingSeconds}`;
+    }
 
     return `${minutes}:${remainingSeconds}`;
   }
@@ -244,102 +272,229 @@
     host.style.pointerEvents = "none";
     host.style.display = "none";
 
+    const globalStyle = document.createElement("style");
+    globalStyle.textContent = `.hos-hide-cursor, .hos-hide-cursor * { cursor: none !important; }`;
+    document.head.append(globalStyle);
+
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `
       <style>
         :host {
           color-scheme: dark;
-          font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          font-family: Inter, "Netflix Sans", ui-sans-serif, system-ui, sans-serif;
         }
 
         * {
           box-sizing: border-box;
+          margin: 0;
+          padding: 0;
         }
 
         .surface {
           position: absolute;
-          inset: auto 10px 10px 10px;
+          inset: auto 0 0 0;
           display: grid;
-          grid-template-columns: auto auto minmax(90px, 1fr) auto auto auto auto auto;
-          gap: 8px;
+          grid-template-columns: auto auto auto 1fr auto auto auto;
+          grid-template-areas: "play rewind forward progress time volume fullscreen";
+          gap: 16px;
           align-items: center;
-          min-height: 46px;
-          padding: 8px;
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          border-radius: 8px;
-          background: rgba(10, 13, 18, 0.84);
-          box-shadow: 0 16px 48px rgba(0, 0, 0, 0.34);
+          padding: 40px 32px 24px 32px;
+          background: linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0) 100%);
           color: #ffffff;
           pointer-events: auto;
-          backdrop-filter: blur(8px);
           opacity: 1;
-          transform: translateY(0);
-          transition: opacity 160ms ease, transform 160ms ease;
+          transition: opacity 250ms ease;
         }
 
         .surface.is-hidden {
           opacity: 0;
           pointer-events: none;
-          transform: translateY(10px);
         }
 
-        button {
-          min-width: 56px;
-          min-height: 32px;
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          border-radius: 6px;
-          background: rgba(255, 255, 255, 0.1);
-          color: #ffffff;
-          font: inherit;
-          font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 0;
+        .progress-wrapper {
+          grid-area: progress;
+          position: absolute;
+          top: 12px;
+          left: 32px;
+          right: 32px;
+          display: flex;
+          align-items: center;
+          height: 16px;
+          cursor: pointer;
+        }
+        
+        .progress-track {
+          position: relative;
+          width: 100%;
+          height: 4px;
+          background: rgba(255, 255, 255, 0.3);
+          border-radius: 2px;
+          transition: height 0.1s;
+        }
+        
+        .progress-wrapper:hover .progress-track {
+          height: 8px;
+        }
+
+        .progress-fill {
+          position: absolute;
+          left: 0;
+          top: 0;
+          bottom: 0;
+          background: #e50914;
+          border-radius: 2px;
+          width: 0%;
+          pointer-events: none;
+        }
+        
+        .progress-thumb {
+          position: absolute;
+          top: 50%;
+          width: 16px;
+          height: 16px;
+          background: #e50914;
+          border-radius: 50%;
+          transform: translate(-50%, -50%) scale(0);
+          transition: transform 0.1s;
+          pointer-events: none;
+        }
+        
+        .progress-wrapper:hover .progress-thumb {
+          transform: translate(-50%, -50%) scale(1);
+        }
+
+        input[type="range"].seek-input {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          opacity: 0;
           cursor: pointer;
         }
 
-        button:hover {
-          background: rgba(255, 255, 255, 0.18);
+        button {
+          background: transparent;
+          border: none;
+          color: #ffffff;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 8px;
+          transition: transform 0.2s;
         }
 
-        input[type="range"] {
-          width: 100%;
-          accent-color: #4cbf86;
+        button:hover {
+          transform: scale(1.15);
+        }
+
+        svg {
+          width: 28px;
+          height: 28px;
+          fill: currentColor;
         }
 
         .time {
-          min-width: 92px;
-          color: #d7dde5;
-          font-size: 12px;
+          grid-area: time;
+          color: #ffffff;
+          font-size: 14px;
           font-variant-numeric: tabular-nums;
-          line-height: 1;
-          text-align: center;
+          font-weight: 500;
+          text-shadow: 0 1px 2px rgba(0,0,0,0.8);
           white-space: nowrap;
         }
 
-        .volume {
-          width: 78px;
+        .hover-time {
+          position: absolute;
+          top: -30px;
+          transform: translateX(-50%);
+          background: rgba(0, 0, 0, 0.8);
+          color: white;
+          padding: 4px 8px;
+          border-radius: 4px;
+          font-size: 13px;
+          font-weight: 500;
+          pointer-events: none;
+          opacity: 0;
+          transition: opacity 0.1s;
+          white-space: nowrap;
         }
 
-        @media (max-width: 520px) {
-          .surface {
-            grid-template-columns: auto minmax(80px, 1fr) auto;
-          }
-
-          .time,
-          .volume {
-            display: none;
-          }
+        .progress-wrapper:hover .hover-time {
+          opacity: 1;
         }
+
+        .seek-btn {
+          position: relative;
+        }
+
+        .seek-text {
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          transform: translate(-50%, -50%);
+          font-size: 10px;
+          font-weight: bold;
+          pointer-events: none;
+        }
+
+        .volume-container {
+          grid-area: volume;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .volume-slider {
+          width: 0;
+          opacity: 0;
+          transition: width 0.2s, opacity 0.2s;
+          accent-color: #e50914;
+        }
+
+        .volume-container:hover .volume-slider {
+          width: 80px;
+          opacity: 1;
+        }
+
+        [data-role='toggle'] { grid-area: play; }
+        [data-role='backward'] { grid-area: rewind; }
+        [data-role='forward'] { grid-area: forward; }
+        [data-role='fullscreen'] { grid-area: fullscreen; }
+
       </style>
       <div class="surface">
-        <button type="button" data-role="toggle" aria-label="Play video">Play</button>
-        <button type="button" data-role="backward" aria-label="Back 20 seconds">-20s</button>
-        <input type="range" data-role="seek" min="0" max="1000" value="0" aria-label="Seek video">
-        <button type="button" data-role="forward" aria-label="Forward 20 seconds">+20s</button>
+        <div class="progress-wrapper">
+          <div class="progress-track" data-role="progress-track">
+            <div class="progress-fill" data-role="progress-fill"></div>
+            <div class="progress-thumb" data-role="progress-thumb"></div>
+          </div>
+          <input type="range" class="seek-input" data-role="seek" min="0" max="1000" value="0" aria-label="Seek video">
+          <div class="hover-time" data-role="hover-time">0:00</div>
+        </div>
+        
         <span class="time" data-role="time">0:00 / 0:00</span>
-        <button type="button" data-role="mute" aria-label="Mute video">Mute</button>
-        <input class="volume" type="range" data-role="volume" min="0" max="100" value="100" aria-label="Video volume">
-        <button type="button" data-role="fullscreen" aria-label="Toggle fullscreen">Full</button>
+        
+        <button type="button" data-role="toggle" aria-label="Play video">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button type="button" data-role="backward" aria-label="Skip backward" class="seek-btn">
+          <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+          <span class="seek-text" data-role="seek-backward-text">20</span>
+        </button>
+        <button type="button" data-role="forward" aria-label="Skip forward" class="seek-btn">
+          <svg viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg>
+          <span class="seek-text" data-role="seek-forward-text">20</span>
+        </button>
+        <div class="volume-container">
+          <button type="button" data-role="mute" aria-label="Mute video">
+            <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          </button>
+          <input class="volume-slider" type="range" data-role="volume" min="0" max="100" value="100" aria-label="Video volume">
+        </div>
+        <button type="button" data-role="fullscreen" aria-label="Toggle fullscreen">
+          <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        </button>
       </div>
     `;
 
@@ -350,12 +505,19 @@
       toggle: root.querySelector("[data-role='toggle']"),
       backward: root.querySelector("[data-role='backward']"),
       seek: root.querySelector("[data-role='seek']"),
+      progressFill: root.querySelector("[data-role='progress-fill']"),
+      progressThumb: root.querySelector("[data-role='progress-thumb']"),
+      hoverTime: root.querySelector("[data-role='hover-time']"),
       forward: root.querySelector("[data-role='forward']"),
       time: root.querySelector("[data-role='time']"),
       mute: root.querySelector("[data-role='mute']"),
       volume: root.querySelector("[data-role='volume']"),
       fullscreen: root.querySelector("[data-role='fullscreen']")
     };
+
+    const seekSeconds = KEYBOARD_SEEK_SECONDS;
+    root.querySelector("[data-role='seek-backward-text']").textContent = seekSeconds;
+    root.querySelector("[data-role='seek-forward-text']").textContent = seekSeconds;
 
     document.documentElement.append(host);
     installControlHandlers();
@@ -531,6 +693,12 @@
 
     state.controls.visible = isVisible;
     surface.classList.toggle("is-hidden", !isVisible);
+    
+    if (isVisible) {
+      document.documentElement.classList.remove("hos-hide-cursor");
+    } else {
+      document.documentElement.classList.add("hos-hide-cursor");
+    }
   }
 
   function clearHideTimer() {
@@ -671,29 +839,82 @@
   }
 
   function syncControls() {
-    const video = getCurrentVideo();
-    const refs = state.controls.refs;
+    if (state.controls.pendingSync) return;
+    state.controls.pendingSync = true;
+    
+    window.requestAnimationFrame(() => {
+      state.controls.pendingSync = false;
+      
+      const video = getCurrentVideo();
+      const refs = state.controls.refs;
+      const last = state.lastUiState;
 
-    if (!video || !refs) {
-      return;
-    }
+      if (!video || !refs) {
+        return;
+      }
 
-    const duration = Number.isFinite(video.duration) ? video.duration : 0;
-    const progress = duration > 0 ? Math.round((video.currentTime / duration) * 1000) : 0;
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      const progress = duration > 0 ? Math.round((video.currentTime / duration) * 1000) : 0;
 
-    refs.toggle.textContent = video.paused ? "Play" : "Pause";
-    refs.toggle.setAttribute("aria-label", video.paused ? "Play video" : "Pause video");
-    refs.seek.value = String(Math.min(1000, Math.max(0, progress)));
-    refs.time.textContent = `${formatTime(video.currentTime)} / ${formatTime(duration)}`;
-    refs.mute.textContent = video.muted || video.volume === 0 ? "Unmute" : "Mute";
-    refs.mute.setAttribute("aria-label", video.muted || video.volume === 0 ? "Unmute video" : "Mute video");
-    refs.volume.value = String(Math.round(video.volume * 100));
+      const currentToggleSvg = video.paused ? SVG_PLAY : SVG_PAUSE;
+      if (last.toggleSvg !== currentToggleSvg) {
+        refs.toggle.innerHTML = currentToggleSvg;
+        last.toggleSvg = currentToggleSvg;
+      }
+      
+      const currentToggleAria = video.paused ? "Play video" : "Pause video";
+      if (last.toggleAria !== currentToggleAria) {
+        refs.toggle.setAttribute("aria-label", currentToggleAria);
+        last.toggleAria = currentToggleAria;
+      }
+      
+      if (!state.isDraggingSeek) {
+        const seekValue = String(Math.min(1000, Math.max(0, progress)));
+        if (last.seekValue !== seekValue) {
+          refs.seek.value = seekValue;
+          last.seekValue = seekValue;
+        }
+        
+        const percent = duration > 0 ? (video.currentTime / duration) * 100 : 0;
+        const progressWidth = `${percent}%`;
+        if (last.progressWidth !== progressWidth) {
+          if (refs.progressFill) refs.progressFill.style.width = progressWidth;
+          if (refs.progressThumb) refs.progressThumb.style.left = progressWidth;
+          last.progressWidth = progressWidth;
+        }
+      }
 
-    if (video.paused && !HIDE_CONTROLS_WHEN_PAUSED) {
-      wakeControls({ persist: true });
-    }
+      const timeText = `${formatTime(video.currentTime)} / ${formatTime(duration)}`;
+      if (last.timeText !== timeText) {
+        refs.time.textContent = timeText;
+        last.timeText = timeText;
+      }
+      
+      const isMuted = video.muted || video.volume === 0;
+      const currentMuteSvg = isMuted ? SVG_VOLUME_OFF : SVG_VOLUME_HIGH;
+      if (last.muteSvg !== currentMuteSvg) {
+        refs.mute.innerHTML = currentMuteSvg;
+        last.muteSvg = currentMuteSvg;
+      }
+      
+      const currentMuteAria = isMuted ? "Unmute video" : "Mute video";
+      if (last.muteAria !== currentMuteAria) {
+        refs.mute.setAttribute("aria-label", currentMuteAria);
+        last.muteAria = currentMuteAria;
+      }
+      
+      const volumeValue = String(Math.round(video.volume * 100));
+      if (last.volumeValue !== volumeValue) {
+        refs.volume.value = volumeValue;
+        last.volumeValue = volumeValue;
+      }
 
-    scheduleControlsPosition();
+      if (video.paused && !HIDE_CONTROLS_WHEN_PAUSED) {
+        wakeControls({ persist: true });
+      }
+
+      scheduleControlsPosition();
+    });
   }
 
   function installControlHandlers() {
@@ -720,6 +941,15 @@
     });
 
     refs.seek.addEventListener("input", () => {
+      state.isDraggingSeek = true;
+      const percent = Number(refs.seek.value) / 10;
+      const progressWidth = `${percent}%`;
+      if (refs.progressFill) refs.progressFill.style.width = progressWidth;
+      if (refs.progressThumb) refs.progressThumb.style.left = progressWidth;
+    });
+
+    refs.seek.addEventListener("change", () => {
+      state.isDraggingSeek = false;
       const video = getCurrentVideo();
 
       if (!video || !Number.isFinite(video.duration) || video.duration <= 0) {
@@ -731,6 +961,41 @@
         time: (Number(refs.seek.value) / 1000) * video.duration
       }).then(() => {
         wakeControls();
+      });
+    });
+
+    refs.seek.addEventListener("mousemove", (event) => {
+      if (state.hoverUpdatePending) return;
+      
+      state.hoverUpdatePending = true;
+      const clientX = event.clientX;
+      
+      window.requestAnimationFrame(() => {
+        state.hoverUpdatePending = false;
+        
+        const video = getCurrentVideo();
+        if (!video || !refs.hoverTime) return;
+        
+        const duration = Number.isFinite(video.duration) ? video.duration : 0;
+        if (duration === 0) return;
+        
+        const rect = refs.seek.getBoundingClientRect();
+        const percent = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        const hoverTimeSecs = duration * percent;
+        
+        const hoverTimeText = formatTime(hoverTimeSecs);
+        const hoverTimeLeft = `${percent * 100}%`;
+        
+        const last = state.lastUiState;
+        if (last.hoverTimeText !== hoverTimeText) {
+          refs.hoverTime.textContent = hoverTimeText;
+          last.hoverTimeText = hoverTimeText;
+        }
+        
+        if (last.hoverTimeLeft !== hoverTimeLeft) {
+          refs.hoverTime.style.left = hoverTimeLeft;
+          last.hoverTimeLeft = hoverTimeLeft;
+        }
       });
     });
 
@@ -1155,22 +1420,17 @@
 
     state.pendingMaintenance = true;
 
-    const delay = Math.floor(Math.random() * 3);
-    let frameCount = 0;
-    const tick = () => {
-      if (frameCount < delay) {
-        frameCount += 1;
-        window.requestAnimationFrame(tick);
-        return;
-      }
+    if (state.maintenanceTimer) {
+      window.clearTimeout(state.maintenanceTimer);
+    }
 
+    state.maintenanceTimer = window.setTimeout(() => {
       state.pendingMaintenance = false;
-      cleanupAndAttachControls();
-    };
-
-    window.requestAnimationFrame(() => {
-      tick();
-    });
+      state.maintenanceTimer = null;
+      window.requestAnimationFrame(() => {
+        cleanupAndAttachControls();
+      });
+    }, 150);
   }
 
   function startWatcher() {
