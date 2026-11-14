@@ -1,0 +1,51 @@
+name: Security Analysis
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 4 * * 1' # Weekly on Monday at 04:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  static-security-scan:
+    name: Static Code Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: '20.x'
+
+      - name: Scan for Unsafe Dynamic Execution (eval / new Function)
+        run: |
+          echo "Scanning for eval() or new Function()..."
+          ! grep -rn "eval(" page-bridge.js content-script.js config.js popup.js
+          ! grep -rn "new Function(" page-bridge.js content-script.js config.js popup.js
+
+      - name: Verify No Remotely Hosted Scripts in Manifest
+        run: |
+          node -e "
+            const m = JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'));
+            const scripts = (m.content_scripts || []).flatMap(cs => cs.js || []);
+            scripts.forEach(s => {
+              if (s.startsWith('http://') || s.startsWith('https://')) {
+                throw new Error('Prohibited remote script detected: ' + s);
+              }
+            });
+            console.log('Manifest contains only local packaged scripts.');
+          "
+
+      - name: Verify Household Modal Bypass Absence
+        run: |
+          echo "Ensuring no modal bypass functions exist..."
+          ! grep -rn "removeConfiguredElements" page-bridge.js content-script.js config.js popup.js
+          ! grep -rn "HouseholdOverlayShieldPlayer" page-bridge.js content-script.js config.js popup.js

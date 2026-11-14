@@ -1,43 +1,145 @@
 :root {
-  color-scheme: light;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f6f7fb;
-  color: #17202a;
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: #141414;
+  color: #e5e5e5;
 }
 
 * {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 body {
-  width: 270px;
-  margin: 0;
-  background: #f6f7fb;
+  width: 320px;
+  background: #141414;
+  user-select: none;
 }
 
 .panel {
-  padding: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 header {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 10px;
+}
+
+.header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 h1 {
-  margin: 0;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0;
+  letter-spacing: -0.2px;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.badge-active {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.badge-inactive {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.badge-neutral {
+  background: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.info-card {
+  background: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.info-label {
+  color: #8c8c8c;
+  font-weight: 500;
+}
+
+.info-value {
+  color: #ffffff;
+  font-weight: 600;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.info-value.is-ok {
+  color: #4ade80;
+}
+
+.info-value.is-warn {
+  color: #fbbf24;
+}
+
+.info-value.is-off {
+  color: #94a3b8;
+}
+
+.status-box {
+  background: #181818;
+  border-left: 3px solid #e50914;
+  border-radius: 4px;
+  padding: 8px 10px;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
 }
 
 .status {
-  min-height: 18px;
-  margin: 0;
-  color: #506070;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.4;
+  color: #d1d5db;
+  word-break: break-word;
+}
+
+.status.error {
+  color: #f87171;
+}
+
+.status.success {
+  color: #4ade80;
 }
 
 .actions {
@@ -47,23 +149,68 @@ h1 {
 }
 
 button {
-  min-height: 36px;
-  border: 1px solid #cdd5df;
+  min-height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
-  background: #ffffff;
-  color: #17202a;
+  background: #2a2a2a;
+  color: #f3f4f6;
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0;
+  font-weight: 600;
   cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  outline: none;
 }
 
-button:hover {
-  border-color: #5d8f72;
-  background: #eef7f0;
+button:focus-visible {
+  outline: 2px solid #e50914;
+  outline-offset: 2px;
 }
 
-button:active {
-  transform: translateY(1px);
+button:hover:not(:disabled) {
+  background: #383838;
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Specific button accents */
+#statusButton {
+  background: #242424;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+#attachControls {
+  background: #242424;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+#startWatcher:hover:not(:disabled) {
+  border-color: #22c55e;
+  color: #4ade80;
+}
+
+#stopWatcher:hover:not(:disabled) {
+  border-color: #f87171;
+  color: #f87171;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
 }

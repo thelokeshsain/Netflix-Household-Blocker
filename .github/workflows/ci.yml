@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & Validate (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20.x, 22.x, 24.x]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Validate Manifest V3 JSON Syntax
+        run: node -e "const m = JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); if (m.manifest_version !== 3) throw new Error('Invalid manifest_version'); console.log('Manifest V3 valid:', m.name, 'v' + m.version);"
+
+      - name: Run JavaScript Syntax Validation
+        run: npm run check:syntax
+
+      - name: Execute Regression Test Suite
+        run: npm test
+
+      - name: Validate Release Package Generation
+        run: |
+          npm run build:zip
+          test -f release/netflix-custom-playback-controls-v1.0.0.zip
+          test -f release/netflix-custom-playback-controls-v1.0.0.zip.sha256

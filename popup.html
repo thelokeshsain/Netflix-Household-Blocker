@@ -3,19 +3,47 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Household Overlay Shield</title>
+    <title>Netflix Playback Controls</title>
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main class="panel">
       <header>
-        <h1>Household Overlay Shield</h1>
-        <p id="status" class="status">Ready</p>
+        <div class="header-top">
+          <h1>Netflix Controls</h1>
+          <span id="siteBadge" class="badge badge-inactive">Detecting...</span>
+        </div>
       </header>
+
+      <section class="info-card" aria-label="Extension State">
+        <div class="info-row">
+          <span class="info-label">Active Tab</span>
+          <span id="tabDomain" class="info-value">-</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Video Player</span>
+          <span id="playerState" class="info-value">-</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Custom HUD</span>
+          <span id="hudState" class="info-value">-</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Player Watcher</span>
+          <span id="watcherState" class="info-value">-</span>
+        </div>
+        <div id="trackInfoRow" class="info-row" style="display: none;">
+          <span class="info-label">Tracks</span>
+          <span id="trackInfo" class="info-value">-</span>
+        </div>
+      </section>
+
+      <div class="status-box">
+        <p id="status" class="status">Initializing...</p>
+      </div>
 
       <section class="actions" aria-label="Controls">
         <button id="statusButton" type="button">Status</button>
-        <button id="removeNow" type="button">Remove now</button>
         <button id="attachControls" type="button">Attach controls</button>
         <button id="startWatcher" type="button">Start watcher</button>
         <button id="stopWatcher" type="button">Stop watcher</button>

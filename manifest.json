@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Netflix Household Fix & Ad Blocker",
-  "short_name": "Netflix Fix",
-  "description": "The ultimate Netflix ad blocker and household problem fix. Bypasses the Household Shield modal and provides a custom streaming UI.",
+  "name": "Netflix Custom Playback Controls",
+  "short_name": "Netflix Controls",
+  "description": "Custom on-screen playback controls, quick seek shortcuts, and enhanced subtitle & audio track management for Netflix.",
   "version": "1.0.0",
+  "minimum_chrome_version": "120",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -18,7 +19,7 @@
       "128": "icons/icon128.png"
     },
     "default_popup": "popup.html",
-    "default_title": "Household Overlay Shield"
+    "default_title": "Netflix Playback Controls"
   },
   "permissions": [
     "activeTab",
