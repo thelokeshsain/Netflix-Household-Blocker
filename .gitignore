@@ -1,0 +1,14 @@
+node_modules/
+package-lock.json
+release/
+dist/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+.env
+.env.*
+*.log
+scratch/

@@ -1343,6 +1343,24 @@ runTest("Test AD: Native Audio & Subtitles button is triggered when Cadmium brid
   assert.strictEqual(nativeButtonClicked, true, "Native UI button must be clicked as fallback");
 });
 
+runTest("Test AE: Netflix player session id never overwrites the bridge handshake token", () => {
+  // Regression: refresh stored getState().sessionId in bridgeSessionId, so later commands
+  // carried the wrong `_sid` and the bridge silently dropped every subtitle/audio change.
+  assert.ok(
+    !/bridgeSessionId\s*=\s*stateResult\.sessionId/.test(contentScriptCode),
+    "stateResult.sessionId must not be assigned to bridgeSessionId",
+  );
+  assert.ok(
+    /playerSessionId\s*=\s*stateResult\.sessionId/.test(contentScriptCode),
+    "Netflix session id must be stored in playerSessionId",
+  );
+  assert.ok(
+    !/sessionId:\s*playerState\.bridgeSessionId/.test(contentScriptCode),
+    "commands must pass playerSessionId, not the bridge token, as sessionId",
+  );
+  assert.ok(/_sid:\s*bridgeSessionId/.test(contentScriptCode), "_sid must stay the handshake token");
+});
+
 console.log("\n-------------------------------------------------");
 console.log(`TOTAL: ${passedCount + failedCount} | PASSED: ${passedCount} | FAILED: ${failedCount}`);
 console.log("-------------------------------------------------");

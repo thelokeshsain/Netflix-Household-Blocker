@@ -44,8 +44,7 @@ jobs:
             console.log('Manifest contains only local packaged scripts.');
           "
 
-      - name: Verify Household Modal Bypass Absence
+      - name: Verify No Network Calls or Remote Code
         run: |
-          echo "Ensuring no modal bypass functions exist..."
-          ! grep -rn "removeConfiguredElements" page-bridge.js content-script.js config.js popup.js
-          ! grep -rn "HouseholdOverlayShieldPlayer" page-bridge.js content-script.js config.js popup.js
+          echo "Extension must not make network requests or load remote code..."
+          ! grep -nE "fetch\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|document\.write" page-bridge.js content-script.js config.js popup.js

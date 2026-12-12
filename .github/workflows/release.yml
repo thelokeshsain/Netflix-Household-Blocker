@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*.*.*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: '22.x'
+
+      - name: Verify tag matches manifest version
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          if [ "refs/tags/v${V}" != "${GITHUB_REF}" ]; then
+            echo "Tag ${GITHUB_REF} does not match manifest version v${V}"; exit 1
+          fi
+
+      - name: Syntax check and tests
+        run: |
+          npm run check:syntax
+          npm test
+
+      - name: Build package
+        run: npm run build:zip
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          gh release create "${GITHUB_REF_NAME}" \
+            "release/household-overlay-shield-v${V}.zip" \
+            "release/household-overlay-shield-v${V}.zip.sha256" \
+            --title "Household Overlay Shield v${V}" \
+            --notes-file RELEASE_NOTES.md

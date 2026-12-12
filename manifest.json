@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Netflix Household Fix & Ad Blocker",
-  "short_name": "Netflix Fix",
-  "description": "The ultimate Netflix ad blocker and household problem fix. Bypasses the Household Shield modal and provides a custom streaming UI.",
-  "version": "1.0.0",
+  "name": "Household Overlay Shield",
+  "short_name": "Overlay Shield",
+  "description": "Unofficial. Hides the household prompt overlay on netflix.com and adds custom playback, subtitle and audio controls.",
+  "version": "1.0.1",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

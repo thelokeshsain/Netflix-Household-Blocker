@@ -38,5 +38,6 @@ jobs:
       - name: Validate Release Package Generation
         run: |
           npm run build:zip
-          test -f release/netflix-custom-playback-controls-v1.0.0.zip
-          test -f release/netflix-custom-playback-controls-v1.0.0.zip.sha256
+          V=$(node -p "require('./manifest.json').version")
+          test -f "release/household-overlay-shield-v${V}.zip"
+          test -f "release/household-overlay-shield-v${V}.zip.sha256"

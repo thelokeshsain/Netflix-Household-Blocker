@@ -1,0 +1,20 @@
+{
+  "name": "household-overlay-shield",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Unofficial Chrome extension (Manifest V3): hides the household-verification prompt overlay on netflix.com and adds custom playback, subtitle and audio controls.",
+  "scripts": {
+    "test": "node tests/regression-suite.test.js",
+    "check:syntax": "node --check page-bridge.js && node --check content-script.js && node --check config.js && node --check popup.js && node --check tests/regression-suite.test.js && node --check scripts/package-release.js",
+    "build:zip": "node scripts/package-release.js"
+  },
+  "author": "Lokesh Sain",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thelokeshsain/Netflix-Household-Blocker.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
