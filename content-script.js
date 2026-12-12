@@ -96,6 +96,7 @@
     invalidSelectors: [],
     bridgeRequestId: 0,
     bridgeSessionId: null,
+    playerSessionId: null,
     bridgeSessionPromise: null,
     isDraggingSeek: false,
     maintenanceTimer: null,
@@ -514,7 +515,7 @@
           _sid: bridgeSessionId,
           id,
           action,
-          sessionId: payload.sessionId || playerState.bridgeSessionId,
+          sessionId: payload.sessionId || playerState.playerSessionId,
           selector: VIDEO_SELECTOR,
           apiNames: PAGE_PLAYER_API_NAMES,
           ...payload
@@ -1088,8 +1089,11 @@
       try {
         const stateResult = await runPageBridgeVideoCommand("getState");
         if (stateResult.ok) {
-          if (stateResult.sessionId && stateResult.sessionId !== playerState.bridgeSessionId) {
-            playerState.bridgeSessionId = stateResult.sessionId;
+          if (stateResult.sessionId && stateResult.sessionId !== playerState.playerSessionId) {
+            // NOTE: this is the Netflix *player* session id, NOT the bridge handshake token
+            // (bridgeSessionId). Overwriting the token made every later command fail the
+            // bridge's `_sid` check, so subtitle/audio changes were silently dropped.
+            playerState.playerSessionId = stateResult.sessionId;
             playerState.subtitleTracks = [];
             playerState.audioTracks = [];
             playerState.selectedSubtitle = null;
@@ -1240,7 +1244,7 @@
       runPageBridgeVideoCommand("setSubtitle", {
         trackId: "off",
         sourceId: selectedObj?.sourceId,
-        sessionId: playerState.bridgeSessionId,
+        sessionId: playerState.playerSessionId,
         isNone: true,
       }).then((res) => {
         if (res && res.ok) {
@@ -1293,7 +1297,7 @@
     runPageBridgeVideoCommand("setSubtitle", {
       trackId,
       sourceId: selectedObj?.sourceId,
-      sessionId: playerState.bridgeSessionId,
+      sessionId: playerState.playerSessionId,
       bcp47: selectedObj?.bcp47,
       displayName: selectedObj?.displayName,
     }).then((res) => {
@@ -1324,7 +1328,7 @@
     runPageBridgeVideoCommand("setAudio", {
       trackId,
       sourceId: selectedObj?.sourceId,
-      sessionId: playerState.bridgeSessionId,
+      sessionId: playerState.playerSessionId,
       bcp47: selectedObj?.bcp47,
       displayName: selectedObj?.displayName,
     }).then((res) => {
