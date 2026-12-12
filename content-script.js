@@ -2,6 +2,7 @@
   const CONFIG = window[Symbol.for("_soc_cfg")] ?? {};
   const ALLOWED_HOSTS = CONFIG.allowedHosts ?? ["netflix.com", "www.netflix.com"];
   const BLOCKED_HOSTS = CONFIG.blockedHosts ?? [];
+  const REMOVABLE_SELECTORS = CONFIG.selectors ?? [];
   const AUTO_START = CONFIG.autoStart !== false;
   const VIDEO_CONTROLS_CONFIG = CONFIG.videoControls ?? {};
   const VIDEO_CONTROLS_ENABLED = VIDEO_CONTROLS_CONFIG.enabled !== false;
@@ -21,7 +22,10 @@
   const AUDIO_TRACKS_ENABLED = VIDEO_CONTROLS_CONFIG.audioTracksEnabled !== false;
   const PAGE_BRIDGE_ENABLED = VIDEO_CONTROLS_CONFIG.pageBridge !== false;
   const ISOLATED_WORLD_FALLBACK = VIDEO_CONTROLS_CONFIG.isolatedWorldFallback === true;
-  const PAGE_PLAYER_API_NAMES = VIDEO_CONTROLS_CONFIG.pagePlayerApiNames ?? [];
+  const PAGE_PLAYER_API_NAMES = VIDEO_CONTROLS_CONFIG.pagePlayerApiNames ?? [
+    "HouseholdOverlayShieldPlayer",
+    "__HOUSEHOLD_OVERLAY_SHIELD_PLAYER__"
+  ];
   const PLAY_ON_ATTACH = VIDEO_CONTROLS_CONFIG.playOnAttach === true;
   const FULLSCREEN_CONTAINER_SELECTOR = VIDEO_CONTROLS_CONFIG.fullscreenContainerSelector || "";
   const OVERLAY_Z_INDEX = Number(VIDEO_CONTROLS_CONFIG.zIndex) || (2147480000 + Math.floor(Math.random() * 3000));
@@ -49,15 +53,6 @@
     enumerable: false,
     configurable: false
   });
-
-  function traceTx(txId, boundary, step, detail = {}) {
-    if (!CONFIG?.videoControls?.debug && !window.__HOS_DEBUG__) return;
-    const sanitized = { ...detail };
-    delete sanitized._sid;
-    delete sanitized.token;
-    delete sanitized.credentials;
-    console.log(`[HOS-Tx:${txId}] [${boundary}] ${step}`, sanitized);
-  }
 
   // ==========================================
   // 1. LISTENER REGISTRY SUBSYSTEM
@@ -94,10 +89,12 @@
   const playerState = {
     video: null,
     sessionId: null,
-    cadmiumSessionId: null,
     isWatching: false,
+    lastRemoved: 0,
+    totalRemoved: 0,
+    lastRunAt: null,
+    invalidSelectors: [],
     bridgeRequestId: 0,
-    bridgeToken: null,
     bridgeSessionId: null,
     bridgeSessionPromise: null,
     isDraggingSeek: false,
@@ -238,6 +235,57 @@
     return { ok: true };
   }
 
+  // ==========================================
+  // 5. TARGETED MODAL REMOVAL
+  // ==========================================
+  function removeConfiguredElements() {
+    const pageCheck = ensureAllowedPage();
+    if (!pageCheck.ok) {
+      return pageCheck;
+    }
+
+    // Fast check: inspect if any selector matches before full tree collection
+    let hasMatches = false;
+    for (const selector of REMOVABLE_SELECTORS) {
+      try {
+        if (document.querySelector(selector)) {
+          hasMatches = true;
+          break;
+        }
+      } catch (_e) {}
+    }
+
+    if (!hasMatches) {
+      return { ok: true, removed: 0, message: "No matching elements found." };
+    }
+
+    playerState.invalidSelectors = [];
+    const elements = REMOVABLE_SELECTORS.flatMap((selector) => {
+      try {
+        return [...document.querySelectorAll(selector)];
+      } catch (_error) {
+        playerState.invalidSelectors.push(selector);
+        return [];
+      }
+    });
+
+    const uniqueElements = [...new Set(elements)];
+    const topLevelElements = uniqueElements.filter((element) => (
+      !uniqueElements.some((candidate) => candidate !== element && candidate.contains(element))
+    ));
+
+    topLevelElements.forEach((element) => element.remove());
+
+    playerState.lastRemoved = topLevelElements.length;
+    playerState.totalRemoved += topLevelElements.length;
+    playerState.lastRunAt = new Date().toISOString();
+
+    return {
+      ok: true,
+      removed: topLevelElements.length,
+      message: topLevelElements.length ? `Removed ${topLevelElements.length} element(s).` : "No matching elements found."
+    };
+  }
 
   // ==========================================
   // 6. VIDEO DISCOVERY & HUD POSITIONING
@@ -393,18 +441,13 @@
   // 7. BRIDGE MESSAGING & COALESCING
   // ==========================================
   function getBridgeSessionId() {
-    if (playerState.bridgeToken) {
-      return Promise.resolve(playerState.bridgeToken);
-    }
-    if (playerState.bridgeSessionId && !playerState.bridgeSessionId.startsWith("watch-")) {
-      playerState.bridgeToken = playerState.bridgeSessionId;
-      return Promise.resolve(playerState.bridgeToken);
+    if (playerState.bridgeSessionId) {
+      return Promise.resolve(playerState.bridgeSessionId);
     }
 
     try {
       const sharedSessionId = window[Symbol.for("_hb_sid")];
       if (sharedSessionId) {
-        playerState.bridgeToken = sharedSessionId;
         playerState.bridgeSessionId = sharedSessionId;
         return Promise.resolve(sharedSessionId);
       }
@@ -428,17 +471,12 @@
         port1.close();
         playerState.bridgeSessionPromise = null;
 
-        const token = event.data?._sid || null;
-        playerState.bridgeToken = token;
-        playerState.bridgeSessionId = token;
-        resolve(token);
+        const sessionId = event.data?._sid || null;
+        playerState.bridgeSessionId = sessionId;
+        resolve(sessionId);
       };
 
-      const targetOrigin =
-        window.location.origin && window.location.origin.startsWith("http")
-          ? window.location.origin
-          : "*";
-      window.postMessage({ __hbHello: true }, targetOrigin, [port2]);
+      window.postMessage({ __hbHello: true }, "*", [port2]);
     });
 
     return playerState.bridgeSessionPromise;
@@ -450,9 +488,9 @@
     }
 
     const id = `hos-${Date.now()}-${playerState.bridgeRequestId += 1}`;
-    const bridgeToken = await getBridgeSessionId();
+    const bridgeSessionId = await getBridgeSessionId();
 
-    if (!bridgeToken) {
+    if (!bridgeSessionId) {
       return { ok: false, message: "Bridge not loaded." };
     }
 
@@ -470,23 +508,18 @@
         resolve(event.data);
       };
 
-      const targetOrigin =
-        window.location.origin && window.location.origin.startsWith("http")
-          ? window.location.origin
-          : "*";
-
       window.postMessage(
         {
           __hbCmd: true,
-          _sid: bridgeToken,
+          _sid: bridgeSessionId,
           id,
           action,
-          sessionId: payload.sessionId || playerState.cadmiumSessionId || playerState.sessionId,
+          sessionId: payload.sessionId || playerState.bridgeSessionId,
           selector: VIDEO_SELECTOR,
           apiNames: PAGE_PLAYER_API_NAMES,
           ...payload
         },
-        targetOrigin,
+        "*",
         [port2]
       );
     });
@@ -1055,9 +1088,8 @@
       try {
         const stateResult = await runPageBridgeVideoCommand("getState");
         if (stateResult.ok) {
-          if (stateResult.sessionId && stateResult.sessionId !== playerState.cadmiumSessionId) {
-            playerState.cadmiumSessionId = stateResult.sessionId;
-            playerState.sessionId = stateResult.sessionId;
+          if (stateResult.sessionId && stateResult.sessionId !== playerState.bridgeSessionId) {
+            playerState.bridgeSessionId = stateResult.sessionId;
             playerState.subtitleTracks = [];
             playerState.audioTracks = [];
             playerState.selectedSubtitle = null;
@@ -1198,40 +1230,19 @@
     }
   }
 
-  function setSubtitleTrack(trackId, txId) {
-    if (!txId) txId = `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    traceTx(txId, "Boundary A: UI Event", "User clicked subtitle option", { trackId });
+  function setSubtitleTrack(trackId) {
     wakeActiveControls();
     closeMenus();
 
     const selectedObj = playerState.subtitleTracks.find((t) => String(t.id) === String(trackId));
-    traceTx(txId, "Boundary B: Content Script", "Processing subtitle selection", {
-      requestedTrackId: trackId,
-      foundCanonical: Boolean(selectedObj),
-      canonicalId: selectedObj?.id,
-      sourceId: selectedObj?.sourceId,
-      displayName: selectedObj?.displayName,
-      cadmiumSessionId: playerState.cadmiumSessionId || playerState.sessionId,
-    });
 
     if (trackId === "off" || selectedObj?.isNone) {
-      traceTx(txId, "Boundary C: Bridge Dispatch", "Sending setSubtitle (Off) to bridge", {
-        action: "setSubtitle",
-        trackId: "off",
-        txId,
-      });
       runPageBridgeVideoCommand("setSubtitle", {
-        txId,
         trackId: "off",
         sourceId: selectedObj?.sourceId,
-        sessionId: playerState.cadmiumSessionId || playerState.sessionId,
+        sessionId: playerState.bridgeSessionId,
         isNone: true,
       }).then((res) => {
-        traceTx(txId, "Boundary C: Bridge Response", "Received bridge response for setSubtitle (Off)", {
-          ok: res?.ok,
-          verified: res?.verified,
-          status: res?.ok ? (res.verified ? "OFF_CONFIRMED" : "STATE_UNCONFIRMED") : (res?.message ? "PLAYER_OPERATION_FAILED" : "BRIDGE_FAILED"),
-        });
         if (res && res.ok) {
           playerState.captionsEnabled = false;
           if (res.subtitles && Array.isArray(res.subtitles.tracks)) {
@@ -1251,10 +1262,6 @@
             video.textTracks[i].mode = "disabled";
           }
         }
-        traceTx(txId, "Boundary E: UI Reconciliation", "UI state reconciled for Off", {
-          captionsEnabled: playerState.captionsEnabled,
-          activeSubtitle: playerState.selectedSubtitle?.displayName,
-        });
         syncControls();
       });
       return;
@@ -1270,7 +1277,6 @@
         playerState.captionsEnabled = true;
         ensureSingleActiveTrack(playerState.subtitleTracks, trackId);
         playerState.selectedSubtitle = playerState.subtitleTracks.find((t) => t.id === trackId) || null;
-        traceTx(txId, "Boundary E: UI Reconciliation", "HTML5 textTrack mode showing", { trackId });
         syncControls();
       }
       return;
@@ -1284,28 +1290,13 @@
       }
     }
 
-    traceTx(txId, "Boundary C: Bridge Dispatch", "Sending setSubtitle to bridge", {
-      action: "setSubtitle",
-      trackId,
-      sourceId: selectedObj?.sourceId,
-      displayName: selectedObj?.displayName,
-      txId,
-    });
-
     runPageBridgeVideoCommand("setSubtitle", {
-      txId,
       trackId,
       sourceId: selectedObj?.sourceId,
-      sessionId: playerState.cadmiumSessionId || playerState.sessionId,
+      sessionId: playerState.bridgeSessionId,
       bcp47: selectedObj?.bcp47,
       displayName: selectedObj?.displayName,
     }).then((res) => {
-      traceTx(txId, "Boundary C: Bridge Response", "Received bridge response for setSubtitle", {
-        ok: res?.ok,
-        verified: res?.verified,
-        status: res?.ok ? (res.verified ? "SELECTION_CONFIRMED" : "STATE_UNCONFIRMED") : (res?.message ? "PLAYER_OPERATION_FAILED" : "BRIDGE_FAILED"),
-        activeTrack: res?.track,
-      });
       if (res && res.ok) {
         playerState.captionsEnabled = true;
         if (res.subtitles && Array.isArray(res.subtitles.tracks)) {
@@ -1320,52 +1311,23 @@
         const nativeBtn = getNativeAudioSubtitleButton();
         if (nativeBtn) nativeBtn.click();
       }
-      traceTx(txId, "Boundary E: UI Reconciliation", "UI state reconciled for subtitle", {
-        captionsEnabled: playerState.captionsEnabled,
-        activeSubtitle: playerState.selectedSubtitle?.displayName,
-      });
       syncControls();
     });
   }
 
-  function setAudioTrack(trackId, txId) {
-    if (!txId) txId = `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    traceTx(txId, "Boundary A: UI Event", "User clicked audio option", { trackId });
+  function setAudioTrack(trackId) {
     wakeActiveControls();
     closeMenus();
 
     const selectedObj = playerState.audioTracks.find((t) => String(t.id) === String(trackId));
-    traceTx(txId, "Boundary B: Content Script", "Processing audio selection", {
-      requestedTrackId: trackId,
-      foundCanonical: Boolean(selectedObj),
-      canonicalId: selectedObj?.id,
-      sourceId: selectedObj?.sourceId,
-      displayName: selectedObj?.displayName,
-      cadmiumSessionId: playerState.cadmiumSessionId || playerState.sessionId,
-    });
-
-    traceTx(txId, "Boundary C: Bridge Dispatch", "Sending setAudio to bridge", {
-      action: "setAudio",
-      trackId,
-      sourceId: selectedObj?.sourceId,
-      displayName: selectedObj?.displayName,
-      txId,
-    });
 
     runPageBridgeVideoCommand("setAudio", {
-      txId,
       trackId,
       sourceId: selectedObj?.sourceId,
-      sessionId: playerState.cadmiumSessionId || playerState.sessionId,
+      sessionId: playerState.bridgeSessionId,
       bcp47: selectedObj?.bcp47,
       displayName: selectedObj?.displayName,
     }).then((res) => {
-      traceTx(txId, "Boundary C: Bridge Response", "Received bridge response for setAudio", {
-        ok: res?.ok,
-        verified: res?.verified,
-        status: res?.ok ? (res.verified ? "AUDIO_CONFIRMED" : "STATE_UNCONFIRMED") : (res?.message ? "PLAYER_OPERATION_FAILED" : "BRIDGE_FAILED"),
-        activeTrack: res?.track,
-      });
       if (res && res.ok) {
         if (res.audio && Array.isArray(res.audio.tracks)) {
           const rawActiveId = res.audio.selected?.id || trackId;
@@ -1379,9 +1341,6 @@
         const nativeBtn = getNativeAudioSubtitleButton();
         if (nativeBtn) nativeBtn.click();
       }
-      traceTx(txId, "Boundary E: UI Reconciliation", "UI state reconciled for audio", {
-        activeAudio: playerState.selectedAudio?.displayName,
-      });
       syncControls();
     });
   }
@@ -1493,7 +1452,7 @@
     const refs = playerState.controls.refs;
     if (!refs?.subtitlesList) return;
 
-    refs.subtitlesList.textContent = "";
+    refs.subtitlesList.innerHTML = "";
 
     playerState.subtitleTracks.forEach((track) => {
       const isSelected = Boolean(track.isSelected);
@@ -1503,20 +1462,9 @@
       item.className = `menu-item ${isSelected ? "is-selected" : ""}`;
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", isSelected ? "true" : "false");
-
-      const checkSpan = document.createElement("span");
-      checkSpan.className = "item-check";
-      if (isSelected) {
-        checkSpan.innerHTML = SVG_CHECK;
-      }
-      item.appendChild(checkSpan);
-
-      const labelSpan = document.createElement("span");
-      labelSpan.textContent = track.displayName || "";
-      item.appendChild(labelSpan);
-
+      item.innerHTML = `<span class="item-check">${isSelected ? SVG_CHECK : ""}</span><span>${escapeHtml(track.displayName)}</span>`;
       item.addEventListener("click", () => setSubtitleTrack(track.id));
-      refs.subtitlesList.appendChild(item);
+      refs.subtitlesList.append(item);
     });
   }
 
@@ -1524,7 +1472,7 @@
     const refs = playerState.controls.refs;
     if (!refs?.audioList) return;
 
-    refs.audioList.textContent = "";
+    refs.audioList.innerHTML = "";
 
     playerState.audioTracks.forEach((track) => {
       const isSelected = Boolean(track.isSelected);
@@ -1535,26 +1483,10 @@
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", isSelected ? "true" : "false");
 
-      const checkSpan = document.createElement("span");
-      checkSpan.className = "item-check";
-      if (isSelected) {
-        checkSpan.innerHTML = SVG_CHECK;
-      }
-      item.appendChild(checkSpan);
-
-      const labelSpan = document.createElement("span");
-      labelSpan.textContent = track.displayName || "";
-      item.appendChild(labelSpan);
-
-      if (track.isAudioDescription) {
-        const adBadge = document.createElement("span");
-        adBadge.className = "badge-ad";
-        adBadge.textContent = "AD";
-        item.appendChild(adBadge);
-      }
-
+      const adBadge = track.isAudioDescription ? '<span class="badge-ad">AD</span>' : "";
+      item.innerHTML = `<span class="item-check">${isSelected ? SVG_CHECK : ""}</span><span>${escapeHtml(track.displayName)}</span>${adBadge}`;
       item.addEventListener("click", () => setAudioTrack(track.id));
-      refs.audioList.appendChild(item);
+      refs.audioList.append(item);
     });
   }
 
@@ -1901,19 +1833,6 @@
         [data-role='subtitles-anchor'] { grid-area: captions; }
         [data-role='audio-anchor'] { grid-area: audio; }
         [data-role='fullscreen'] { grid-area: fullscreen; }
-
-        button:focus-visible,
-        input:focus-visible {
-          outline: 2px solid #e50914;
-          outline-offset: 2px;
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          * {
-            transition-duration: 0.001ms !important;
-            animation-duration: 0.001ms !important;
-          }
-        }
       </style>
 
       <div class="surface">
@@ -2643,17 +2562,43 @@
     return { ok: true, message: "Video controls attached." };
   }
 
+  function handleRemoveNow() {
+    const res = removeConfiguredElements();
+    if (!res.ok) return res;
+    if (res.removed > 0) {
+      return {
+        ok: true,
+        removed: res.removed,
+        totalRemoved: playerState.totalRemoved,
+        message: `Removed ${res.removed} household modal overlay(s).`
+      };
+    }
+    return {
+      ok: true,
+      removed: 0,
+      totalRemoved: playerState.totalRemoved,
+      message: "No household overlays detected."
+    };
+  }
+
   function cleanupAndAttachControls() {
-    const pageCheck = ensureAllowedPage();
-    if (!pageCheck.ok) {
-      return pageCheck;
+    const cleanupResult = removeConfiguredElements();
+    if (!cleanupResult.ok) {
+      return cleanupResult;
     }
 
     if (!AUTO_ATTACH_CONTROLS) {
-      return { ok: true, message: "Auto-attach controls disabled." };
+      return cleanupResult;
     }
 
-    return attachVideoControls();
+    const controlsResult = attachVideoControls();
+    return {
+      ok: true,
+      removed: cleanupResult.removed,
+      message: cleanupResult.removed
+        ? `Removed ${cleanupResult.removed} element(s). ${controlsResult.message}`
+        : controlsResult.message
+    };
   }
 
   function scheduleMaintenance() {
@@ -2747,6 +2692,9 @@
       allowed: isAllowedPage(),
       host: window.location.hostname,
       isWatching: Boolean(playerState.isWatching),
+      lastRemoved: playerState.lastRemoved,
+      totalRemoved: playerState.totalRemoved,
+      lastRunAt: playerState.lastRunAt,
       controlsAttached: Boolean(playerState.controls.attached),
       controlsMode: VIDEO_CONTROL_MODE,
       videoFound: hasVideo,
@@ -2759,6 +2707,7 @@
       subtitleCount: playerState.subtitleTracks.length,
       selectedAudio: playerState.selectedAudio?.displayName || null,
       audioCount: playerState.audioTracks.length,
+      invalidSelectors: playerState.invalidSelectors,
       message: playerState.isWatching
         ? `Watcher active on ${window.location.hostname}`
         : `Ready on ${window.location.hostname}`
@@ -2770,6 +2719,7 @@
     const handlers = {
       START_WATCHER: startWatcher,
       STOP_WATCHER: stopWatcher,
+      REMOVE_NOW: handleRemoveNow,
       ATTACH_CONTROLS: attachVideoControls,
       STATUS: getStatus
     };

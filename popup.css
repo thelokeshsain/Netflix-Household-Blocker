@@ -163,12 +163,6 @@ button {
   align-items: center;
   justify-content: center;
   padding: 4px 8px;
-  outline: none;
-}
-
-button:focus-visible {
-  outline: 2px solid #e50914;
-  outline-offset: 2px;
 }
 
 button:hover:not(:disabled) {
@@ -189,28 +183,17 @@ button:disabled {
 
 /* Specific button accents */
 #statusButton {
+  grid-column: span 2;
   background: #242424;
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-#attachControls {
-  background: #242424;
-  border-color: rgba(255, 255, 255, 0.2);
+#removeNow:hover:not(:disabled) {
+  border-color: #e50914;
+  color: #ff5252;
 }
 
 #startWatcher:hover:not(:disabled) {
   border-color: #22c55e;
   color: #4ade80;
-}
-
-#stopWatcher:hover:not(:disabled) {
-  border-color: #f87171;
-  color: #f87171;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition-duration: 0.001ms !important;
-    animation-duration: 0.001ms !important;
-  }
 }

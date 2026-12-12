@@ -12,16 +12,7 @@
     configurable: false,
   });
 
-  function generateBridgeNonce() {
-    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-      const buffer = new Uint8Array(16);
-      crypto.getRandomValues(buffer);
-      return Array.from(buffer, (b) => b.toString(16).padStart(2, "0")).join("");
-    }
-    return `nonce-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-  }
-
-  const sessionId = generateBridgeNonce();
+  const sessionId = Math.random().toString(36).slice(2, 9);
 
   Object.defineProperty(window, Symbol.for("_hb_sid"), {
     value: sessionId,
@@ -29,15 +20,6 @@
     enumerable: false,
     configurable: false,
   });
-
-  function traceTx(txId, boundary, step, detail = {}) {
-    if (!window.__HOS_DEBUG__) return;
-    const sanitized = { ...detail };
-    delete sanitized._sid;
-    delete sanitized.token;
-    delete sanitized.credentials;
-    console.log(`[HOS-Tx:${txId}] [${boundary}] ${step}`, sanitized);
-  }
 
   // Cached player reference for O(1) player lookup
   let cachedPlayer = null;
@@ -905,30 +887,38 @@
     }
   }
 
-  const ALLOWED_BRIDGE_ACTIONS = new Set([
-    "getState",
-    "getTracks",
-    "setSubtitle",
-    "setAudio",
-    "play",
-    "pause",
-    "seekBy",
-    "seekTo",
-    "setVolume",
-    "setMuted",
-    "toggleMuted",
-  ]);
-
-  async function runVideoCommand(command) {
-    if (!ALLOWED_BRIDGE_ACTIONS.has(command.action)) {
-      return {
-        ok: false,
-        message: `Unsupported bridge action: ${command.action}`,
-      };
+  async function callApi(api, action, context) {
+    if (!api) {
+      return { handled: false };
     }
 
+    const actionMap = {
+      play: ["play"],
+      pause: ["pause"],
+      seekBy: ["seekBy"],
+      seekTo: ["seekTo"],
+      setVolume: ["setVolume"],
+      setMuted: ["setMuted"],
+      toggleMuted: ["toggleMuted", "toggleMute"],
+    };
+    const methodNames = actionMap[action] ?? [action];
+    const methodName = methodNames.find(
+      (name) => typeof api[name] === "function",
+    );
+
+    if (!methodName) {
+      return { handled: false };
+    }
+
+    await api[methodName](context);
+
+    return { handled: true };
+  }
+
+  async function runVideoCommand(command) {
     const p = getNetflixPlayer(command.sessionId);
-    const video = document.querySelector(command.selector || "video");
+    const api = findPlayerApi(command.apiNames ?? []);
+    const video = getVideo(command.selector, api);
 
     if (command.action === "getState") {
       const activeSession = getActiveSessionId();
@@ -979,70 +969,20 @@
     }
 
     if (command.action === "setSubtitle") {
-      if (
-        command.trackId != null &&
-        typeof command.trackId !== "string" &&
-        typeof command.trackId !== "number"
-      ) {
-        return {
-          ok: false,
-          message: "Invalid trackId payload: must be string, number, or null/undefined.",
-        };
-      }
-      if (command.txId) {
-        traceTx(command.txId, "Boundary D: Active Netflix Player", "Executing setSubtitleOnPlayer", {
-          activeSession: getActiveSessionId(),
-          targetTrackId: command.trackId,
-        });
-      }
       const result = setSubtitleOnPlayer(p, command.trackId, command);
       await new Promise((resolve) => setTimeout(resolve, 80));
-      const freshSubs = getSubtitlesData(p);
-      if (command.txId) {
-        traceTx(command.txId, "Boundary D: Active Netflix Player", "Completed setSubtitleOnPlayer", {
-          ok: result.ok,
-          verified: result.verified,
-          selectedAfter: freshSubs?.selected?.displayName || (result.disabled ? "Off" : null),
-        });
-      }
       return {
-        txId: command.txId,
         ...result,
-        subtitles: freshSubs,
+        subtitles: getSubtitlesData(p),
       };
     }
 
     if (command.action === "setAudio") {
-      if (
-        command.trackId != null &&
-        typeof command.trackId !== "string" &&
-        typeof command.trackId !== "number"
-      ) {
-        return {
-          ok: false,
-          message: "Invalid trackId payload: must be string, number, or null/undefined.",
-        };
-      }
-      if (command.txId) {
-        traceTx(command.txId, "Boundary D: Active Netflix Player", "Executing setAudioOnPlayer", {
-          activeSession: getActiveSessionId(),
-          targetTrackId: command.trackId,
-        });
-      }
       const result = setAudioOnPlayer(p, command.trackId, command);
       await new Promise((resolve) => setTimeout(resolve, 80));
-      const freshAudio = getAudioData(p);
-      if (command.txId) {
-        traceTx(command.txId, "Boundary D: Active Netflix Player", "Completed setAudioOnPlayer", {
-          ok: result.ok,
-          verified: result.verified,
-          selectedAfter: freshAudio?.selected?.displayName,
-        });
-      }
       return {
-        txId: command.txId,
         ...result,
-        audio: freshAudio,
+        audio: getAudioData(p),
       };
     }
 
@@ -1054,60 +994,34 @@
     }
 
     const seconds = Number(command.seconds) || 0;
-    const time = Number(command.time) || 0;
-    const volume = Number(command.volume);
-    const muted = Boolean(command.muted);
+    const context = {
+      video,
+      selector: command.selector,
+      seconds,
+      time: Number(command.time) || 0,
+      volume: Number(command.volume),
+      muted: Boolean(command.muted),
+    };
+    const apiResult = await callApi(api, command.action, context);
 
-    if (command.action === "play") {
-      if (p && typeof p.play === "function") {
-        p.play();
-      } else {
+    if (!apiResult.handled) {
+      if (command.action === "play") {
         await new Promise((resolve) => {
           window.setTimeout(resolve, 40 + Math.random() * 60);
         });
         await video.play();
-      }
-    } else if (command.action === "pause") {
-      if (p && typeof p.pause === "function") {
-        p.pause();
-      } else {
+      } else if (command.action === "pause") {
         video.pause();
-      }
-    } else if (command.action === "seekBy") {
-      if (p && typeof p.seek === "function") {
-        const current =
-          typeof p.getCurrentTime === "function"
-            ? p.getCurrentTime()
-            : video.currentTime * 1000;
-        p.seek(current + seconds * 1000);
-      } else {
+      } else if (command.action === "seekBy") {
         await humanSeek(video, video.currentTime + seconds);
-      }
-    } else if (command.action === "seekTo") {
-      if (p && typeof p.seek === "function") {
-        p.seek(time * 1000);
-      } else {
-        await humanSeek(video, time);
-      }
-    } else if (command.action === "setVolume") {
-      const vol = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
-      if (p && typeof p.setVolume === "function") {
-        p.setVolume(vol);
-      } else {
-        video.volume = vol;
-        video.muted = vol === 0;
-      }
-    } else if (command.action === "setMuted") {
-      if (p && typeof p.setMuted === "function") {
-        p.setMuted(muted);
-      } else {
-        video.muted = muted;
-      }
-    } else if (command.action === "toggleMuted") {
-      if (p && typeof p.setMuted === "function") {
-        const currentMuted = typeof p.isMuted === "function" ? p.isMuted() : video.muted;
-        p.setMuted(!currentMuted);
-      } else {
+      } else if (command.action === "seekTo") {
+        await humanSeek(video, context.time);
+      } else if (command.action === "setVolume") {
+        video.volume = Math.min(1, Math.max(0, context.volume));
+        video.muted = video.volume === 0;
+      } else if (command.action === "setMuted") {
+        video.muted = context.muted;
+      } else if (command.action === "toggleMuted") {
         video.muted = !video.muted;
       }
     }
@@ -1119,17 +1033,11 @@
       paused: video.paused,
       muted: video.muted,
       volume: video.volume,
+      usedApi: apiResult.handled,
     };
   }
 
   window.addEventListener("message", (event) => {
-    if (event.source !== window) {
-      return;
-    }
-    if (event.origin && window.location.origin && event.origin !== window.location.origin) {
-      return;
-    }
-
     const command = event.data;
     const port = event.ports?.[0];
 
@@ -1154,15 +1062,6 @@
       return;
     }
 
-    if (!ALLOWED_BRIDGE_ACTIONS.has(command.action)) {
-      port.postMessage({
-        id: command.id,
-        ok: false,
-        message: `Unsupported bridge action: ${command.action}`,
-      });
-      return;
-    }
-
     runVideoCommand(command)
       .then((result) => {
         port.postMessage({
@@ -1178,4 +1077,97 @@
         });
       });
   });
+
+  // Netflix internal player API bridge
+  (function installNetflixPlayerApi() {
+    window.HouseholdOverlayShieldPlayer = {
+      getVideo() {
+        return document.querySelector("video");
+      },
+      play() {
+        const p = getNetflixPlayer();
+        if (p) return p.play();
+        return document.querySelector("video")?.play();
+      },
+      pause() {
+        const p = getNetflixPlayer();
+        if (p) return p.pause();
+        document.querySelector("video")?.pause();
+      },
+      seekBy({ video, seconds }) {
+        const p = getNetflixPlayer();
+        if (p && typeof p.seek === "function") {
+          const current =
+            typeof p.getCurrentTime === "function"
+              ? p.getCurrentTime()
+              : video.currentTime * 1000;
+          p.seek(current + seconds * 1000);
+          return;
+        }
+        const dur = Number.isFinite(video.duration)
+          ? video.duration
+          : Infinity;
+        video.currentTime = Math.min(
+          dur,
+          Math.max(0, video.currentTime + seconds),
+        );
+      },
+      seekTo({ video, time }) {
+        const p = getNetflixPlayer();
+        if (p && typeof p.seek === "function") {
+          p.seek(time * 1000);
+          return;
+        }
+        const dur = Number.isFinite(video.duration)
+          ? video.duration
+          : Infinity;
+        video.currentTime = Math.min(dur, Math.max(0, time));
+      },
+      setVolume({ video, volume }) {
+        const p = getNetflixPlayer();
+        if (p?.setVolume) {
+          p.setVolume(volume);
+          return;
+        }
+        video.volume = Math.min(1, Math.max(0, volume));
+      },
+      setMuted({ video, muted }) {
+        const p = getNetflixPlayer();
+        if (p?.setMuted) {
+          p.setMuted(muted);
+          return;
+        }
+        video.muted = muted;
+      },
+      getSubtitleTracks() {
+        return getSubtitlesData(getNetflixPlayer());
+      },
+      setSubtitleTrack(trackId) {
+        return setSubtitleOnPlayer(getNetflixPlayer(), trackId);
+      },
+      getAudioTracks() {
+        return getAudioData(getNetflixPlayer());
+      },
+      setAudioTrack(trackId) {
+        return setAudioOnPlayer(getNetflixPlayer(), trackId);
+      },
+      getState() {
+        const p = getNetflixPlayer();
+        const v = document.querySelector("video");
+        return {
+          paused: v ? v.paused : true,
+          currentTime: v ? v.currentTime : 0,
+          duration: v && Number.isFinite(v.duration) ? v.duration : 0,
+          volume: v ? v.volume : 1,
+          muted: v ? v.muted : false,
+          sessionId: getActiveSessionId(),
+          subtitles: getSubtitlesData(p),
+          audio: getAudioData(p),
+        };
+      },
+    };
+
+    window.__HOUSEHOLD_OVERLAY_SHIELD_PLAYER__ =
+      window.HouseholdOverlayShieldPlayer;
+  })();
 })();

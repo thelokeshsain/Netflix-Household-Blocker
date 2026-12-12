@@ -3,6 +3,12 @@ Object.defineProperty(window, Symbol.for("_soc_cfg"), {
     blockedHosts: [],
     allowedHosts: ["netflix.com", "www.netflix.com"],
     autoStart: true,
+    selectors: [
+      "div[role='dialog'].default-ltr-yhcdbf-cache-n7pwf2.e1ih54e40",
+      "div.css-1nym653.modal-enter-done[data-uia='nf-modal-background']",
+      "div.nf-modal.interstitial-full-screen[component='div']",
+      "div.nf-modal-background[data-uia='nf-modal-background']",
+    ],
     videoControls: {
       enabled: true,
       autoAttach: true,
@@ -21,6 +27,10 @@ Object.defineProperty(window, Symbol.for("_soc_cfg"), {
       audioTracksEnabled: true,
       pageBridge: true,
       isolatedWorldFallback: true,
+      pagePlayerApiNames: [
+        "HouseholdOverlayShieldPlayer",
+        "__HOUSEHOLD_OVERLAY_SHIELD_PLAYER__",
+      ],
       playOnAttach: true,
       fullscreenContainerSelector: "",
       zIndex: 0,

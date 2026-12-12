@@ -4,11 +4,13 @@ const tabDomainNode = document.querySelector("#tabDomain");
 const playerStateNode = document.querySelector("#playerState");
 const hudStateNode = document.querySelector("#hudState");
 const watcherStateNode = document.querySelector("#watcherState");
+const removedCountNode = document.querySelector("#removedCount");
 const trackInfoRow = document.querySelector("#trackInfoRow");
 const trackInfoNode = document.querySelector("#trackInfo");
 
 const buttons = {
   status: document.querySelector("#statusButton"),
+  removeNow: document.querySelector("#removeNow"),
   attachControls: document.querySelector("#attachControls"),
   startWatcher: document.querySelector("#startWatcher"),
   stopWatcher: document.querySelector("#stopWatcher")
@@ -16,6 +18,7 @@ const buttons = {
 
 const commands = {
   status: "STATUS",
+  removeNow: "REMOVE_NOW",
   attachControls: "ATTACH_CONTROLS",
   startWatcher: "START_WATCHER",
   stopWatcher: "STOP_WATCHER"
@@ -99,6 +102,7 @@ function renderState(statusData, tab) {
     hudStateNode.className = "info-value is-off";
     watcherStateNode.textContent = "N/A";
     watcherStateNode.className = "info-value is-off";
+    removedCountNode.textContent = "0";
     if (trackInfoRow) trackInfoRow.style.display = "none";
     return;
   }
@@ -136,6 +140,11 @@ function renderState(statusData, tab) {
     watcherStateNode.className = "info-value is-off";
   }
 
+  // Modals removed
+  const total = Number(statusData.totalRemoved) || 0;
+  removedCountNode.textContent = String(total);
+  removedCountNode.className = total > 0 ? "info-value is-ok" : "info-value";
+
   // Subtitles / Audio count
   if (trackInfoRow && (statusData.subtitleCount > 0 || statusData.audioCount > 0)) {
     trackInfoRow.style.display = "flex";
@@ -169,16 +178,18 @@ async function sendCommand(command) {
       playerStateNode.textContent = "N/A";
       hudStateNode.textContent = "N/A";
       watcherStateNode.textContent = "N/A";
+      removedCountNode.textContent = "N/A";
       if (trackInfoRow) trackInfoRow.style.display = "none";
 
       // Disable Netflix-specific action buttons on non-Netflix tabs
+      if (buttons.removeNow) buttons.removeNow.disabled = true;
       if (buttons.attachControls) buttons.attachControls.disabled = true;
       if (buttons.startWatcher) buttons.startWatcher.disabled = true;
       if (buttons.stopWatcher) buttons.stopWatcher.disabled = true;
       return;
     }
 
-    setStatus("Communicating with player...", "normal");
+    setStatus("Communicating with page...", "normal");
 
     // Ensure scripts are present
     const injectionResult = await ensureContentScriptInjected(tab.id);
@@ -220,6 +231,10 @@ async function sendCommand(command) {
 // Event Listeners
 if (buttons.status) {
   buttons.status.addEventListener("click", () => sendCommand(commands.status));
+}
+
+if (buttons.removeNow) {
+  buttons.removeNow.addEventListener("click", () => sendCommand(commands.removeNow));
 }
 
 if (buttons.attachControls) {

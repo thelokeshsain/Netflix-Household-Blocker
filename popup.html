@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Netflix Playback Controls</title>
+    <title>Household Overlay Shield</title>
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main class="panel">
       <header>
         <div class="header-top">
-          <h1>Netflix Controls</h1>
+          <h1>Household Overlay Shield</h1>
           <span id="siteBadge" class="badge badge-inactive">Detecting...</span>
         </div>
       </header>
@@ -29,8 +29,12 @@
           <span id="hudState" class="info-value">-</span>
         </div>
         <div class="info-row">
-          <span class="info-label">Player Watcher</span>
+          <span class="info-label">Overlay Watcher</span>
           <span id="watcherState" class="info-value">-</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Modals Removed</span>
+          <span id="removedCount" class="info-value">0</span>
         </div>
         <div id="trackInfoRow" class="info-row" style="display: none;">
           <span class="info-label">Tracks</span>
@@ -44,6 +48,7 @@
 
       <section class="actions" aria-label="Controls">
         <button id="statusButton" type="button">Status</button>
+        <button id="removeNow" type="button">Remove now</button>
         <button id="attachControls" type="button">Attach controls</button>
         <button id="startWatcher" type="button">Start watcher</button>
         <button id="stopWatcher" type="button">Stop watcher</button>

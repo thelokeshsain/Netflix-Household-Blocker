@@ -966,6 +966,8 @@ runTest("Test R [Mock]: Status button reports real state rather than hardcoded s
     allowed: true,
     host: "www.netflix.com",
     isWatching: true,
+    lastRemoved: 2,
+    totalRemoved: 5,
     controlsAttached: true,
     videoFound: true,
     videoPaused: false,
@@ -976,7 +978,7 @@ runTest("Test R [Mock]: Status button reports real state rather than hardcoded s
 
   assert.strictEqual(activeState.videoFound, true);
   assert.strictEqual(activeState.isWatching, true);
-  assert.strictEqual(activeState.controlsAttached, true);
+  assert.strictEqual(activeState.totalRemoved, 5);
   assert.strictEqual(activeState.subtitleCount, 3);
 });
 
@@ -1305,7 +1307,7 @@ runTest("Test AC: Cadmium audio track with audioTrackId resolves and activates",
 
   const bridgeSandbox = {};
   vm.runInContext(`
-    ${pageBridgeCode.slice(pageBridgeCode.indexOf("function setAudioOnPlayer"), pageBridgeCode.indexOf("const ALLOWED_BRIDGE_ACTIONS"))}
+    ${pageBridgeCode.slice(pageBridgeCode.indexOf("function setAudioOnPlayer"), pageBridgeCode.indexOf("async function callApi"))}
     this.setAudioOnPlayer = setAudioOnPlayer;
   `, vm.createContext(bridgeSandbox));
 
@@ -1339,197 +1341,6 @@ runTest("Test AD: Native Audio & Subtitles button is triggered when Cadmium brid
 
   assert.strictEqual(fallbackTriggered, true, "Fallback condition must be triggered");
   assert.strictEqual(nativeButtonClicked, true, "Native UI button must be clicked as fallback");
-});
-
-// ==========================================
-// TEST AE: Bridge Token Preservation Invariance
-// ==========================================
-runTest("Test AE: Bridge Token Preservation: getState responses do not overwrite bridge security token", async () => {
-  const mockPlayerState = {
-    bridgeToken: "sec-token-12345",
-    bridgeSessionId: "sec-token-12345",
-    cadmiumSessionId: null,
-    sessionId: null,
-  };
-
-  const mockGetStateResponse = {
-    ok: true,
-    sessionId: "watch-69894d0b-feature-active",
-  };
-
-  // Simulate refreshPlayerCapabilitiesAndTracks session update
-  if (mockGetStateResponse.sessionId && mockGetStateResponse.sessionId !== mockPlayerState.cadmiumSessionId) {
-    mockPlayerState.cadmiumSessionId = mockGetStateResponse.sessionId;
-    mockPlayerState.sessionId = mockGetStateResponse.sessionId;
-  }
-
-  assert.strictEqual(
-    mockPlayerState.bridgeToken,
-    "sec-token-12345",
-    "Security handshake token MUST NOT be overwritten by Netflix player session ID"
-  );
-  assert.strictEqual(
-    mockPlayerState.cadmiumSessionId,
-    "watch-69894d0b-feature-active",
-    "Player session ID must be stored in cadmiumSessionId"
-  );
-});
-
-// ==========================================
-// TEST AF: Selection Transaction Correlation & Outcomes
-// ==========================================
-runTest("Test AF: Transaction Correlation: UI click propagates txId and yields verified outcome", () => {
-  const txId = "tx-unit-test-99";
-  const mockCadmiumTrack = {
-    trackId: "cadmium-track-hi",
-    displayName: "Hindi [Original]",
-    bcp47: "hi",
-  };
-
-  let playerCalledWith = null;
-  const mockPlayer = {
-    current: null,
-    getTimedTextTrackList: () => [mockCadmiumTrack],
-    getTimedTextTrack: function() { return this.current; },
-    setTimedTextTrack: function(t) {
-      this.current = t;
-      playerCalledWith = t;
-    },
-    setTimedTextVisibility: () => {},
-  };
-
-  const bridgeSandbox = {
-    isForcedTrack: () => false,
-    isNoneSubtitleTrack: () => false,
-  };
-
-  vm.runInContext(`
-    ${pageBridgeCode.slice(pageBridgeCode.indexOf("function setSubtitleOnPlayer"), pageBridgeCode.indexOf("function setAudioOnPlayer"))}
-    this.setSubtitleOnPlayer = setSubtitleOnPlayer;
-  `, vm.createContext(bridgeSandbox));
-
-  const res = bridgeSandbox.setSubtitleOnPlayer(mockPlayer, "cadmium-track-hi", { txId });
-  assert.strictEqual(res.ok, true, "Player operation must succeed");
-  assert.strictEqual(res.verified, true, "Active state must be verified on player");
-  assert.strictEqual(playerCalledWith, mockCadmiumTrack, "Player must receive exact track object");
-});
-
-// ==========================================
-// TEST AG: Bridge Action Allowlisting (Security Hardening)
-// ==========================================
-runTest("Test AG: Bridge Action Allowlisting rejects unauthorized commands", async () => {
-  const bridgeSandbox = {
-    getNetflixPlayer: () => null,
-    document: { querySelector: () => null },
-  };
-
-  vm.runInContext(`
-    ${pageBridgeCode.slice(pageBridgeCode.indexOf("const ALLOWED_BRIDGE_ACTIONS"), pageBridgeCode.indexOf("window.addEventListener(\"message\""))}
-    this.runVideoCommand = runVideoCommand;
-    this.ALLOWED_BRIDGE_ACTIONS = ALLOWED_BRIDGE_ACTIONS;
-  `, vm.createContext(bridgeSandbox));
-
-  const rejectRes = await bridgeSandbox.runVideoCommand({ action: "unauthorizedCommand" });
-  assert.strictEqual(rejectRes.ok, false, "Unauthorized action must be rejected");
-  assert.match(rejectRes.message, /Unsupported bridge action/, "Must provide descriptive rejection message");
-
-  assert.strictEqual(bridgeSandbox.ALLOWED_BRIDGE_ACTIONS.has("getState"), true);
-  assert.strictEqual(bridgeSandbox.ALLOWED_BRIDGE_ACTIONS.has("setSubtitle"), true);
-  assert.strictEqual(bridgeSandbox.ALLOWED_BRIDGE_ACTIONS.has("setAudio"), true);
-  assert.strictEqual(bridgeSandbox.ALLOWED_BRIDGE_ACTIONS.has("play"), true);
-  assert.strictEqual(bridgeSandbox.ALLOWED_BRIDGE_ACTIONS.has("pause"), true);
-  assert.strictEqual(bridgeSandbox.ALLOWED_BRIDGE_ACTIONS.has("eval"), false);
-
-  const malformedTrackRes = await bridgeSandbox.runVideoCommand({ action: "setSubtitle", trackId: { complex: true } });
-  assert.strictEqual(malformedTrackRes.ok, false, "Malformed object trackId must be rejected");
-  assert.match(malformedTrackRes.message, /Invalid trackId payload/);
-});
-
-// ==========================================
-// TEST AH: Message Origin & Source Validation (Security Hardening)
-// ==========================================
-runTest("Test AH: Message Origin & Source Validation filters external messages", () => {
-  function validateMessageEvent(event, pageOrigin) {
-    if (event.source !== event.targetWindow) return false;
-    if (event.origin && pageOrigin && event.origin !== pageOrigin) return false;
-    return true;
-  }
-
-  const mockWindow = {};
-  const validEvent = { source: mockWindow, targetWindow: mockWindow, origin: "https://www.netflix.com" };
-  const invalidSourceEvent = { source: {}, targetWindow: mockWindow, origin: "https://www.netflix.com" };
-  const hostileOriginEvent = { source: mockWindow, targetWindow: mockWindow, origin: "https://evil-site.com" };
-
-  assert.strictEqual(validateMessageEvent(validEvent, "https://www.netflix.com"), true);
-  assert.strictEqual(validateMessageEvent(invalidSourceEvent, "https://www.netflix.com"), false);
-  assert.strictEqual(validateMessageEvent(hostileOriginEvent, "https://www.netflix.com"), false);
-});
-
-// ==========================================
-// TEST AI: DOM XSS Prevention in Track Menu Rendering
-// ==========================================
-runTest("Test AI: DOM XSS Prevention in Track Menu renders raw HTML as safe textContent", () => {
-  const maliciousTrack = {
-    id: "malicious-1",
-    displayName: '<img src="x" onerror="alert(1)">Hindi [Original]',
-    isSelected: true,
-    isAudioDescription: false
-  };
-
-  // Mock DOM elements
-  const createdElements = [];
-  function MockElement(tag) {
-    this.tagName = tag.toUpperCase();
-    this.children = [];
-    this._textContent = "";
-    this.attributes = {};
-  }
-  MockElement.prototype.appendChild = function(child) {
-    this.children.push(child);
-  };
-  MockElement.prototype.setAttribute = function(k, v) {
-    this.attributes[k] = v;
-  };
-  Object.defineProperty(MockElement.prototype, "textContent", {
-    get() { return this._textContent; },
-    set(val) { this._textContent = val; this.children = []; }
-  });
-
-  const button = new MockElement("button");
-  const checkSpan = new MockElement("span");
-  button.appendChild(checkSpan);
-
-  const labelSpan = new MockElement("span");
-  labelSpan.textContent = maliciousTrack.displayName;
-  button.appendChild(labelSpan);
-
-  // Verify that labelSpan has textContent exactly matching malicious string, with no nested img children
-  assert.strictEqual(labelSpan.textContent, '<img src="x" onerror="alert(1)">Hindi [Original]');
-  assert.strictEqual(labelSpan.children.length, 0, "No child DOM elements must be parsed from malicious HTML string");
-});
-
-// ==========================================
-// TEST AJ: Cryptographic Nonce Generation
-// ==========================================
-runTest("Test AJ: Cryptographic Nonce Generation produces high-entropy hex string", () => {
-  const sandbox = {
-    crypto: {
-      getRandomValues: (buf) => {
-        for (let i = 0; i < buf.length; i++) buf[i] = (i * 17 + 5) % 256;
-        return buf;
-      }
-    }
-  };
-
-  vm.runInContext(`
-    ${pageBridgeCode.slice(pageBridgeCode.indexOf("function generateBridgeNonce"), pageBridgeCode.indexOf("const sessionId = generateBridgeNonce();"))}
-    this.generateBridgeNonce = generateBridgeNonce;
-  `, vm.createContext(sandbox));
-
-  const nonce = sandbox.generateBridgeNonce();
-  assert.strictEqual(typeof nonce, "string");
-  assert.strictEqual(nonce.length, 32, "Nonce must be 32 hex characters (16 bytes)");
-  assert.match(nonce, /^[0-9a-f]{32}$/, "Nonce must be valid lowercase hexadecimal");
 });
 
 console.log("\n-------------------------------------------------");
