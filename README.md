@@ -1,4 +1,4 @@
-# Household Overlay Shield
+# Household Overlay Shield — Netflix household prompt hider (Chrome extension)
 
 [![CI](https://github.com/thelokeshsain/Netflix-Household-Blocker/actions/workflows/ci.yml/badge.svg)](https://github.com/thelokeshsain/Netflix-Household-Blocker/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -14,6 +14,11 @@ An **unofficial** Chrome extension for `netflix.com` that hides the on-page hous
 - Subtitle picker (including **Off**) and audio-language picker, with 5.1 / stereo and audio-description variants kept distinct.
 - No data collection, no network calls, no remote code ([PRIVACY.md](PRIVACY.md)).
 
+## Screenshot
+<p align="center"><img src="docs/images/popup.png" alt="Household Overlay Shield popup showing status, tracks and controls" width="340"></p>
+
+_The extension popup (rendered with sample status data). A demo GIF of the in-player controls is welcome via pull request._
+
 ## What it does *not* do
 - It only changes what your browser displays. It does **not** change your account, hide your IP/location, or guarantee that Netflix will keep streaming.
 - It does not block ads, bypass DRM, or download content.
@@ -28,6 +33,18 @@ The extension is not on the Chrome Web Store. Chromium browsers (Edge, Brave) wo
 
 ## Usage
 Open the toolbar popup for **Status**, **Remove now**, **Attach controls**, and **Start/Stop watcher**. Controls attach automatically on `netflix.com`.
+
+## FAQ
+**Why do I see "Your device isn't part of the Netflix Household"?**
+Netflix shows this when it does not recognise the device or network as part of the account's household. This extension hides that prompt in your browser; it does not change your account or Netflix's household rules, and Netflix may still enforce them.
+
+**Does it work on Chrome, Edge and Brave?** Yes, on Chromium browsers that support Manifest V3, loaded via "Load unpacked".
+
+**Can subtitles and audio language be changed?** Yes. The custom player has subtitle (including Off) and audio menus.
+
+**Is it safe and private?** It makes no network requests and stores nothing; the source is small and auditable. See [PRIVACY.md](PRIVACY.md).
+
+**Is it allowed?** It may conflict with Netflix's Terms of Use. See [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Troubleshooting
 - **Subtitle/audio menu is empty:** start playback first, then reload the extension and the tab.
