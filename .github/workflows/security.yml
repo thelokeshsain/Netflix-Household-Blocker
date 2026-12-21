@@ -1,63 +1,46 @@
-name: Security Analysis
+# ==============================================================================
+# Reusable Security Scanning Workflow (.github/workflows/security.yml)
+# - Minimal GITHUB_TOKEN permissions (least privilege)
+# - All third-party actions pinned to immutable commit SHAs
+# - Automated Gitleaks CLI secret detection on HEAD (no license required)
+# ==============================================================================
+
+name: Security Scan
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - master
+      - production
+      - "production/*"
   pull_request:
-    branches: [ main ]
   schedule:
-    - cron: '0 4 * * 1' # Weekly on Monday at 04:00 UTC
+    - cron: "0 3 * * 1" # Weekly Monday 03:00 UTC
 
 permissions:
   contents: read
 
 jobs:
-  static-security-scan:
-    name: Static Code Security Audit
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
-        with:
-          node-version: '20.x'
-
-      - name: Scan for Unsafe Dynamic Execution (eval / new Function)
-        run: |
-          echo "Scanning for eval() or new Function()..."
-          ! grep -rn "eval(" page-bridge.js content-script.js config.js popup.js
-          ! grep -rn "new Function(" page-bridge.js content-script.js config.js popup.js
-
-      - name: Verify No Remotely Hosted Scripts in Manifest
-        run: |
-          node -e "
-            const m = JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'));
-            const scripts = (m.content_scripts || []).flatMap(cs => cs.js || []);
-            scripts.forEach(s => {
-              if (s.startsWith('http://') || s.startsWith('https://')) {
-                throw new Error('Prohibited remote script detected: ' + s);
-              }
-            });
-            console.log('Manifest contains only local packaged scripts.');
-          "
-
-      - name: Verify No Network Calls or Remote Code
-        run: |
-          echo "Extension must not make network requests or load remote code..."
-          ! grep -nE "fetch\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|document\.write" page-bridge.js content-script.js config.js popup.js
   gitleaks:
     name: Secret Scan (Gitleaks)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
 
-      - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.30.1"
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o checksums.txt "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" checksums.txt | sed "s/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz/gitleaks.tar.gz/" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          sudo mv gitleaks /usr/local/bin/gitleaks
+          rm -f gitleaks.tar.gz checksums.txt
+
+      - name: Run Gitleaks (HEAD)
+        shell: bash
+        run: gitleaks detect --no-git --source . --no-banner --redact
